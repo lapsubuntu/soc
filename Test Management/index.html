@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Soccer Sim Manager</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <!-- 1. CLUB CREATION SCREEN -->
+    <div id="screen-create" class="screen active">
+        <div class="menu-box">
+            <h1>Create Your Club</h1>
+            <div class="form-group">
+                <label>Club Name</label>
+                <input type="text" id="club-name" value="My FC" maxlength="15">
+            </div>
+            <div class="form-group">
+                <label>Primary Color</label>
+                <input type="color" id="club-color" value="#0074D9">
+            </div>
+            <div class="form-group">
+                <label>Attacking Shape</label>
+                <select id="club-shape">
+                    <option value="0">V-Shape (Wingers)</option>
+                    <option value="1">Spearhead (Narrow)</option>
+                    <option value="2">Flat Wide</option>
+                    <option value="3">Pivot & Target Man</option>
+                </select>
+            </div>
+            <button id="btn-create" class="btn">Start Career</button>
+        </div>
+    </div>
+
+    <!-- 2. LEAGUE TABLE SCREEN -->
+    <div id="screen-table" class="screen hidden">
+        <div class="menu-box large">
+            <h1>Season Table - Matchweek <span id="matchweek-display">1</span></h1>
+            <table id="league-table">
+                <thead>
+                    <tr>
+                        <th>Pos</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th>
+                    </tr>
+                </thead>
+                <tbody id="league-body">
+                    <!-- Populated by JS -->
+                </tbody>
+            </table>
+            <button id="btn-to-manage" class="btn">Manage Team</button>
+        </div>
+    </div>
+
+    <!-- 3. TEAM MANAGEMENT SCREEN -->
+    <div id="screen-manage" class="screen hidden">
+        <div class="manage-container">
+            <div class="bench-panel">
+                <h2>Substitutes</h2>
+                <p class="hint">Click a pitch player, then a bench player to swap.</p>
+                <div id="bench-list"></div>
+            </div>
+            
+            <div class="pitch-panel">
+                <h2>Starting Lineup</h2>
+                <div class="pitch-visual">
+                    <div class="pitch-slot" id="slot-0" style="left: 10%; top: 50%;" title="Goalkeeper">GK</div>
+                    <div class="pitch-slot" id="slot-1" style="left: 60%; top: 20%;" title="Outfield 1">P1</div>
+                    <div class="pitch-slot" id="slot-2" style="left: 80%; top: 50%;" title="Outfield 2">P2</div>
+                    <div class="pitch-slot" id="slot-3" style="left: 60%; top: 80%;" title="Outfield 3">P3</div>
+                </div>
+            </div>
+
+            <div class="player-details-panel">
+                <h2>Player Stats</h2>
+                <div id="player-details">Select a player to view stats.</div>
+                <button id="btn-play-match" class="btn start-match-btn">PLAY MATCH</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- 4. MATCH SIMULATION SCREEN -->
+    <div id="screen-match" class="screen hidden">
+        <div id="app-wrapper">
+            <div id="left-stats" class="stats-panel"></div>
+            <div id="game-container">
+                <canvas id="gameCanvas" width="1200" height="800"></canvas>
+            </div>
+            <div id="right-stats" class="stats-panel"></div>
+        </div>
+    </div>
+
+    <script type="module" src="main.js"></script>
+</body>
+</html>
