@@ -3,91 +3,445 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Soccer Sim Manager</title>
+    <title>Kickoff Manager</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;600;700;900&family=Barlow:wght@300;400;500;600&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
+
+    <!-- GOAL CELEBRATION OVERLAY -->
+    <div id="goal-overlay">
+        <div class="goal-banner">GOAL!</div>
+        <div class="goal-scorer" id="goal-scorer-name"></div>
+    </div>
+
+    <!-- MATCH INTRO OVERLAY -->
+    <div id="match-intro" style="display:none;">
+        <div class="intro-teams" id="intro-teams-display">
+            <span id="intro-home-name"></span>
+            <img id="intro-home-logo" width="48" height="48">
+            <span class="intro-vs">VS</span>
+            <img id="intro-away-logo" width="48" height="48">
+            <span id="intro-away-name"></span>
+        </div>
+        <div style="margin-top:24px; font-family:'Barlow Condensed',sans-serif; font-size:14px; letter-spacing:4px; color:#44445a; text-transform:uppercase;">Kickoff Manager · Global Edition</div>
+    </div>
+
+    <!-- GLOBAL TOP NAVIGATION -->
+    <div id="top-nav" class="top-nav hidden">
+        <div class="nav-brand">
+            <img id="nav-logo" src="" width="28" height="28" style="display:none; vertical-align:middle; filter:drop-shadow(0 2px 4px rgba(0,0,0,0.5));">
+            <span id="nav-team-name">My FC</span>
+            <span id="nav-budget" class="budget-badge">€ 0.0M</span>
+        </div>
+        <div class="nav-links">
+            <button id="nav-btn-home" class="nav-btn active">Home</button>
+            <button id="nav-btn-club" class="nav-btn">My Club</button>
+            <button id="nav-btn-table" class="nav-btn">My League</button>
+            <button id="nav-btn-world" class="nav-btn">World View</button>
+            <button id="nav-btn-manage" class="nav-btn">Squad & Tactics</button>
+            <button id="nav-btn-market" class="nav-btn">Transfer Market</button>
+        </div>
+    </div>
 
     <!-- 1. CLUB CREATION SCREEN -->
     <div id="screen-create" class="screen active">
         <div class="menu-box">
             <h1>Create Your Club</h1>
+            
+            <div class="logo-preview-container">
+                <img id="logo-preview" src="" width="100" height="100">
+            </div>
+
             <div class="form-group">
                 <label>Club Name</label>
                 <input type="text" id="club-name" value="My FC" maxlength="15">
             </div>
-            <div class="form-group">
-                <label>Primary Color</label>
-                <input type="color" id="club-color" value="#0074D9">
+            
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label>Club Color</label>
+                    <input type="color" id="club-color" value="#0074D9" style="padding: 0; height: 38px;">
+                </div>
+                <div class="form-group">
+                    <label>Bg Color</label>
+                    <select id="logo-bg">
+                        <option value="#ffffff">White</option>
+                        <option value="#111111">Black</option>
+                        <option value="#333333">Dark Grey</option>
+                        <option value="#dddddd">Light Grey</option>
+                    </select>
+                </div>
             </div>
-            <div class="form-group">
+
+            <div style="display:grid; grid-template-columns: 1fr 1fr; gap:10px;">
+                <div class="form-group">
+                    <label>Logo Shape</label>
+                    <select id="logo-shape">
+                        <option value="shield">Shield</option>
+                        <option value="circle">Circle</option>
+                        <option value="square">Square</option>
+                        <option value="diamond">Diamond</option>
+                        <option value="triangle">Triangle</option>
+                        <option value="ellipse">Ellipse</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Logo Icon</label>
+                    <select id="logo-icon">
+                        <option value="TEXT">Initials (Text)</option>
+                        <option value="⚽">Football</option>
+                        <option value="★">Star</option>
+                        <option value="🦅">Eagle</option>
+                        <option value="🦁">Lion</option>
+                        <option value="🐉">Dragon</option>
+                        <option value="🐺">Wolf</option>
+                        <option value="🛡">Shield</option>
+                        <option value="⚓">Anchor</option>
+                        <option value="♚">Crown</option>
+                        <option value="🔥">Fire</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="form-group" style="margin-top: 10px;">
                 <label>Attacking Shape</label>
                 <select id="club-shape">
                     <option value="0">V-Shape (Wingers)</option>
                     <option value="1">Spearhead (Narrow)</option>
                     <option value="2">Flat Wide</option>
-                    <option value="3">Pivot & Target Man</option>
+                    <option value="3">Pivot &amp; Target Man</option>
+                    <option value="4">1-2-2 (Box / Square)</option>
+                    <option value="5">2-1-2 (W-Shape)</option>
+                    <option value="6">2-2-1 (M-Shape)</option>
+                    <option value="7">1-3-1 (Diamond)</option>
+                    <option value="8">3-1-1 (Pyramid)</option>
+                    <option value="9">3-2 (Flat Back / Bus)</option>
                 </select>
             </div>
-            <button id="btn-create" class="btn">Start Career</button>
+            <button id="btn-create" class="btn" style="margin-top: 20px;">Start Career</button>
         </div>
     </div>
 
-    <!-- 2. LEAGUE TABLE SCREEN -->
-    <div id="screen-table" class="screen hidden">
-        <div class="menu-box large">
-            <h1>Season Table - Matchweek <span id="matchweek-display">1</span></h1>
-            <table id="league-table">
-                <thead>
-                    <tr>
-                        <th>Pos</th><th>Club</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th>
-                    </tr>
-                </thead>
-                <tbody id="league-body">
-                    <!-- Populated by JS -->
-                </tbody>
-            </table>
-            <button id="btn-to-manage" class="btn">Manage Team</button>
-        </div>
-    </div>
-
-    <!-- 3. TEAM MANAGEMENT SCREEN -->
-    <div id="screen-manage" class="screen hidden">
-        <div class="manage-container">
-            <div class="bench-panel">
-                <h2>Substitutes</h2>
-                <p class="hint">Click a pitch player, then a bench player to swap.</p>
-                <div id="bench-list"></div>
-            </div>
+    <!-- 2. DASHBOARD / HOME SCREEN -->
+    <div id="screen-dashboard" class="screen hidden">
+        <div class="dashboard-grid">
             
-            <div class="pitch-panel">
-                <h2>Starting Lineup</h2>
-                <div class="pitch-visual">
-                    <div class="pitch-slot" id="slot-0" style="left: 10%; top: 50%;" title="Goalkeeper">GK</div>
-                    <div class="pitch-slot" id="slot-1" style="left: 35%; top: 25%;" title="Outfield 1">P1</div>
-                    <div class="pitch-slot" id="slot-2" style="left: 35%; top: 75%;" title="Outfield 2">P2</div>
-                    <div class="pitch-slot" id="slot-3" style="left: 55%; top: 50%;" title="Outfield 3">P3</div>
-                    <div class="pitch-slot" id="slot-4" style="left: 75%; top: 25%;" title="Outfield 4">P4</div>
-                    <div class="pitch-slot" id="slot-5" style="left: 75%; top: 75%;" title="Outfield 5">P5</div>
+            <!-- NEWS TILE (Large Slider) -->
+            <div class="tile tile-news" id="tile-news">
+                <div class="news-logo-bg" id="news-bg-img"></div>
+                <div class="news-overlay"></div>
+                
+                <!-- NEWS CONTROLS -->
+                <button class="news-nav-btn prev" id="btn-news-prev">❮</button>
+                <button class="news-nav-btn next" id="btn-news-next">❯</button>
+
+                <div class="news-content">
+                    <span class="news-tag" id="news-tag">CLUB NEWS</span>
+                    <h2 id="news-headline" class="news-headline">Welcome to Kickoff Manager</h2>
+                    <p id="news-subheadline" class="news-subheadline">Start your managerial career today.</p>
+                </div>
+                <div class="news-indicators" id="news-indicators"></div>
+            </div>
+
+            <!-- NEXT MATCH TILE -->
+            <div class="tile tile-next-match" id="tile-next-match">
+                <div class="tile-header">NEXT MATCH</div>
+                <div class="tile-content center-content">
+                    <div style="font-size: 13px; color: var(--text-secondary); margin-bottom: 10px;" id="dash-matchweek">Matchweek 1</div>
+                    <img id="dash-opp-logo" src="" width="64" height="64" style="margin-bottom: 10px;">
+                    <div id="dash-opp-name" style="font-family: 'Barlow Condensed', sans-serif; font-size: 24px; font-weight: bold;">Opponent</div>
+                    <div id="dash-opp-stars" style="color: #FFD700; font-size: 14px; margin-bottom: 15px;">★★★☆☆</div>
+                    <button id="btn-dash-play" class="btn" style="width: 80%;">▶ Play Match</button>
                 </div>
             </div>
 
-            <div class="player-details-panel">
-                <h2>Player Stats</h2>
-                <div id="player-details">Select a player to view stats.</div>
-                <button id="btn-play-match" class="btn start-match-btn">PLAY MATCH</button>
+            <!-- LEAGUE STANDINGS TILE -->
+            <div class="tile tile-standings" id="tile-standings">
+                <div class="tile-header">LEAGUE STANDINGS</div>
+                <div class="tile-content" style="padding: 0;">
+                    <table style="font-size: 13px;">
+                        <thead>
+                            <tr>
+                                <th style="text-align:center;">Pos</th>
+                                <th style="text-align:left;">Club</th>
+                                <th>GD</th>
+                                <th>Pts</th>
+                            </tr>
+                        </thead>
+                        <tbody id="dash-standings-body"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- SQUAD HUB TILE -->
+            <div class="tile tile-squad" id="tile-squad">
+                <div class="tile-header">SQUAD HUB</div>
+                <div class="tile-content center-content" style="gap: 5px;">
+                    <div style="font-size: 32px; font-weight: bold; color: var(--accent);" id="dash-team-ovr">0</div>
+                    <div style="font-size: 14px; color: var(--text-secondary); text-transform: uppercase;">Team Rating</div>
+                    <div id="dash-team-stars" style="color: #FFD700; font-size: 18px;"></div>
+                </div>
+            </div>
+
+            <!-- TRANSFER MARKET TILE -->
+            <div class="tile tile-market" id="tile-market">
+                <div class="tile-header">TRANSFERS</div>
+                <div class="tile-content center-content" style="gap: 5px;">
+                    <div style="font-size: 24px; font-weight: bold; color: #fff;" id="dash-budget-display">€ 0.0M</div>
+                    <div style="font-size: 14px; color: var(--text-secondary); text-transform: uppercase;">Available Budget</div>
+                    <div style="margin-top: 5px; font-size: 12px; color: var(--accent);">View Listings ➔</div>
+                </div>
+            </div>
+
+        </div>
+    </div>
+    
+    <!-- 2B. CLUB STATS SCREEN -->
+    <div id="screen-club-stats" class="screen hidden">
+        <div class="menu-box large">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 20px;">
+                <h1 style="margin:0;"><span id="club-stats-name">My FC</span> Hub</h1>
+            </div>
+            
+            <div class="dashboard-grid" style="height:auto; display:grid; grid-template-columns: 1fr 1.2fr 1.2fr; gap:20px; flex:1;">
+                
+                <!-- Overview / Form -->
+                <div class="stats-col" style="grid-row: span 1;">
+                    <div class="stats-col-header">Club Overview</div>
+                    <div class="tile-content" style="padding:15px; font-size:15px;">
+                        <div style="margin-bottom:15px; display:flex; justify-content:space-between; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:10px;">
+                            <b>Budget:</b> <span id="club-stats-budget" style="color:var(--accent); font-weight:bold;">€ 0.0M</span>
+                        </div>
+                        <div style="margin-bottom:15px; border-bottom:1px solid rgba(255,255,255,0.05); padding-bottom:10px;">
+                            <b style="display:block; margin-bottom:8px;">Form (Last 5 Matches):</b>
+                            <div id="club-stats-form" style="display:inline-flex; gap:8px;">No matches played</div>
+                        </div>
+                        <div>
+                            <b style="display:block; margin-bottom:8px;">Injury Report:</b>
+                            <div id="club-stats-injuries" style="color:#aaa; font-size:14px; display:flex; flex-direction:column; gap:5px;"></div>
+                        </div>
+                    </div>
+                </div>
+                
+                <!-- Top Scorers -->
+                <div class="stats-col" style="grid-row: span 1;">
+                    <div class="stats-col-header">⚽ Top Scorers</div>
+                    <div id="club-top-scorers" class="stats-list"></div>
+                </div>
+
+                <!-- Top Assists -->
+                <div class="stats-col" style="grid-row: span 1;">
+                    <div class="stats-col-header">🎯 Top Assists</div>
+                    <div id="club-top-assists" class="stats-list"></div>
+                </div>
             </div>
         </div>
     </div>
 
-    <!-- 4. MATCH SIMULATION SCREEN -->
+    <!-- 3. LEAGUE TABLE & STATS SCREEN -->
+    <div id="screen-table" class="screen hidden">
+        <div class="menu-box large">
+            <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid var(--border); padding-bottom: 10px; margin-bottom: 20px;">
+                <h1 style="margin:0; border:none; padding:0;">
+                    <span id="league-title-display">Division</span>
+                    <span id="matchweek-display-badge">Matchweek <span id="matchweek-display">1</span></span>
+                </h1>
+                <div class="table-tabs">
+                    <button id="tab-standings" class="tab-btn active">Standings</button>
+                    <button id="tab-stats" class="tab-btn">League Leaders</button>
+                </div>
+            </div>
+
+            <div id="next-opponent-banner"></div>
+            
+            <!-- STANDINGS VIEW -->
+            <div id="view-standings" class="view-panel active">
+                <table>
+                    <thead>
+                        <tr>
+                            <th>#</th><th style="text-align:left; padding-left:10px;">Club</th><th>Stars</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GF</th><th>GA</th><th>GD</th><th>Pts</th>
+                        </tr>
+                    </thead>
+                    <tbody id="league-body"></tbody>
+                </table>
+            </div>
+
+            <!-- LEAGUE LEADERS VIEW -->
+            <div id="view-stats" class="view-panel hidden">
+                <div class="stats-grid">
+                    <div class="stats-col">
+                        <div class="stats-col-header">⚽ Top Scorers</div>
+                        <div id="list-scorers" class="stats-list"></div>
+                    </div>
+                    <div class="stats-col">
+                        <div class="stats-col-header">🎯 Top Assists</div>
+                        <div id="list-assists" class="stats-list"></div>
+                    </div>
+                    <div class="stats-col">
+                        <div class="stats-col-header">🛡️ Top Defenders (Tackles)</div>
+                        <div id="list-defenders" class="stats-list"></div>
+                    </div>
+                </div>
+            </div>
+
+            <button id="btn-play-match-table" class="btn" style="margin-top:20px;">▶ Play Next Match</button>
+        </div>
+    </div>
+
+    <!-- 4. TEAM MANAGEMENT & TACTICS SCREEN -->
+    <div id="screen-manage" class="screen hidden">
+        <div style="display:flex; flex-direction:column; width: 90%; max-width: 1400px; height: 85vh;">
+            
+            <!-- Manage Tabs -->
+            <div class="table-tabs" style="margin-bottom: 15px; display: flex; justify-content: center; width: 100%;">
+                <button id="tab-squad-view" class="tab-btn active">Squad & Lineup</button>
+                <button id="tab-tactic-view" class="tab-btn">Tactic Canvas</button>
+            </div>
+
+            <!-- SQUAD VIEW CONTAINER -->
+            <div id="manage-squad-content" class="manage-container active">
+                <div class="bench-panel">
+                    <div style="display:flex; justify-content:space-between; align-items:center; border-bottom: 2px solid var(--border); padding-bottom:10px; margin-bottom:15px;">
+                        <h2 style="margin:0; border:none; padding:0;">Substitutes</h2>
+                        <span id="subs-remaining" style="font-weight:bold; color:var(--accent); font-size:14px; background:rgba(0,230,118,0.1); padding:4px 8px; border-radius:4px;">Subs: 3/3</span>
+                    </div>
+                    <p class="hint">⚡ Click a pitch slot then a bench player to swap</p>
+                    <div id="bench-list"></div>
+                </div>
+                
+                <div class="pitch-panel">
+                    <h2 style="position:absolute; top:20px; left:20px; z-index:10; background:rgba(0,0,0,0.7); padding:5px 15px; border-radius:6px;">Starting Lineup</h2>
+                    <div class="pitch-visual">
+                        <div class="pitch-slot" id="slot-0" style="left: 10%; top: 50%;" title="Goalkeeper">GK</div>
+                        <div class="pitch-slot" id="slot-1" style="left: 35%; top: 25%;" title="Outfield 1">P1</div>
+                        <div class="pitch-slot" id="slot-2" style="left: 35%; top: 75%;" title="Outfield 2">P2</div>
+                        <div class="pitch-slot" id="slot-3" style="left: 55%; top: 50%;" title="Outfield 3">P3</div>
+                        <div class="pitch-slot" id="slot-4" style="left: 75%; top: 25%;" title="Outfield 4">P4</div>
+                        <div class="pitch-slot" id="slot-5" style="left: 75%; top: 75%;" title="Outfield 5">P5</div>
+                    </div>
+                </div>
+
+                <div class="player-details-panel">
+                    <h2>Player Stats</h2>
+                    <div id="player-details" style="color:#44445a; font-size:13px; text-align:center; padding-top:20px;">Select a player to view stats.</div>
+                    <button id="btn-manage-action" class="btn start-match-btn" style="margin-top:auto;">▶ Play Match</button>
+                </div>
+            </div>
+
+            <!-- TACTICS VIEW CONTAINER -->
+            <div id="manage-tactic-content" class="manage-container hidden" style="flex-direction:column; align-items:center; background: var(--bg-panel); border: 1px solid var(--border); border-radius: 12px; padding: 20px;">
+                <div style="display:flex; justify-content:space-between; width:100%; max-width:980px; margin-bottom:15px;">
+                    <div>
+                        <h2 style="margin:0;">Tactic Canvas</h2>
+                        <div style="font-size:13px; color:var(--text-secondary);">Draw arrows to guide AI behavior during the match.</div>
+                    </div>
+                    <div class="tactics-toolbar">
+                        <button class="tactic-brush active" data-brush="runs" style="border-bottom-color:#0074D9; color:#0074D9;">🔵 Attack Run</button>
+                        <button class="tactic-brush" data-brush="defRuns" style="border-bottom-color:#FF4136; color:#FF4136;">🔴 Defense Run</button>
+                        <button class="tactic-brush" data-brush="passes" style="border-bottom-color:#FFDC00; color:#FFDC00;">🟡 Pass Target</button>
+                        <button class="tactic-brush" data-brush="shots" style="border-bottom-color:#FF851B; color:#FF851B;">🟠 Shoot Here</button>
+                        
+                        <button id="btn-toggle-curve" class="tactic-brush" style="border-bottom-color:#b967ff; color:#b967ff; margin-left: 10px;">↪️ Curve: OFF</button>
+                        
+                        <button class="tactic-brush" data-brush="eraser" style="border-bottom-color:#aaaaaa; margin-left:10px;">🧽 Eraser</button>
+                        <button id="btn-clear-tactics" class="tactic-brush" style="border-bottom-color:#ff3d3d; background:rgba(255,61,61,0.1);">❌ Clear All</button>
+                    </div>
+                </div>
+                
+                <div class="tactic-board-container" id="tactic-board" style="position:relative; width: 800px; height: 450px; border: 2px solid #fff; border-radius: 8px; overflow: hidden; background: repeating-linear-gradient(90deg, #2a7a4a, #2a7a4a 80px, #267044 80px, #267044 160px);">
+                    
+                    <!-- Pitch Markings Overlay -->
+                    <div class="tactic-pitch-lines"></div>
+
+                    <!-- The interactive drawing canvas -->
+                    <canvas id="tacticCanvas" width="800" height="450" style="position:absolute; top:0; left:0; z-index:10; cursor:crosshair;"></canvas>
+                </div>
+                
+                <p class="hint" style="margin-top: 15px;">⚡ The engine dynamically blends your instructions with contextual AI decisions.</p>
+            </div>
+
+        </div>
+    </div>
+
+    <!-- 5. WORLD LEAGUES SCREEN -->
+    <div id="screen-world" class="screen hidden">
+        <div class="menu-box large" style="display:flex; flex-direction:column; height:80vh;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <h1 style="margin:0;">Global Leagues</h1>
+                <select id="world-league-select" style="width:220px; font-weight:bold;"></select>
+            </div>
+            <div style="display:flex; gap:20px; flex:1; overflow:hidden;">
+                <div style="flex:1.8; overflow-y:auto; padding-right:10px;">
+                    <table id="world-league-table">
+                        <thead>
+                            <tr><th>#</th><th style="text-align:left;">Club</th><th>Stars</th><th>P</th><th>W</th><th>D</th><th>L</th><th>GD</th><th>Pts</th></tr>
+                        </thead>
+                        <tbody id="world-league-body"></tbody>
+                    </table>
+                </div>
+                <div style="flex:1; background:var(--bg-panel); border:1px solid var(--border); border-radius:8px; padding:15px; overflow-y:auto;">
+                    <h2 style="font-size:14px; text-align:left; border-bottom:1px solid var(--border); padding-bottom:8px; margin-bottom:12px; color:var(--text-primary);">Latest Results</h2>
+                    <div id="world-league-results"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 6. TRANSFER MARKET SCREEN -->
+    <div id="screen-market" class="screen hidden">
+        <div class="menu-box large" style="height:85vh; display:flex; flex-direction:column; width:1000px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:15px;">
+                <h1 style="margin:0;">Transfer Market</h1>
+                <div style="font-size:13px; color:var(--text-secondary);">Listings refresh every matchweek</div>
+            </div>
+            
+            <div style="display:flex; gap:20px; flex:1; overflow:hidden;">
+                <div style="flex:1.5; overflow-y:auto; padding-right:10px; display:grid; grid-template-columns:1fr 1fr; gap:10px; align-content:start;" id="market-listings"></div>
+                
+                <div style="flex:1; background:var(--bg-panel); border:1px solid var(--border); border-radius:12px; padding:20px; display:flex; flex-direction:column; opacity:0; pointer-events:none; transition:var(--transition);" id="market-action-panel">
+                    <h2 style="font-size:16px; color:var(--accent); margin-bottom:10px;">Transfer Target</h2>
+                    <div id="market-target-details" style="background:var(--bg-card); padding:15px; border-radius:8px; margin-bottom:20px; border:1px solid rgba(0, 230, 118, 0.3);"></div>
+                    
+                    <h2 style="font-size:14px; margin-bottom:10px;">Select Player to Replace</h2>
+                    <div id="market-roster-list" style="flex:1; overflow-y:auto; background:var(--bg-card); border-radius:8px; padding:10px; margin-bottom:20px; border:1px solid var(--border);"></div>
+                    
+                    <div style="background:var(--bg-base); padding:15px; border-radius:8px; border:1px solid var(--border);">
+                        <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:13px;"><span>Transfer Fee:</span> <span id="market-cost" style="color:#ff3d3d;">-</span></div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:8px; font-size:13px;"><span>Player Sale:</span> <span id="market-revenue" style="color:#00e676;">+</span></div>
+                        <div style="display:flex; justify-content:space-between; margin-bottom:15px; font-size:15px; font-weight:bold; border-top:1px solid var(--border); padding-top:8px;"><span>Net Cost:</span> <span id="market-net">€ 0.0M</span></div>
+                        <button id="btn-confirm-transfer" class="btn" disabled>Confirm Transfer</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 7. MATCH SIMULATION SCREEN -->
     <div id="screen-match" class="screen hidden">
         <div id="app-wrapper">
             <div id="left-stats" class="stats-panel"></div>
             <div id="game-container">
+                <button id="btn-pause-match" class="hud-btn">|| TACTICS</button>
+                <div id="replay-wipe" class="replay-wipe"><div class="wipe-text">REPLAY</div></div>
+                <div id="sub-wipe" class="replay-wipe" style="background: linear-gradient(90deg, transparent, #00e676, #008542, transparent);"><div class="wipe-text" style="font-size: 80px;">SUBSTITUTION</div></div>
+                <div id="replay-overlay"><div class="replay-badge"><span class="red-dot"></span> REPLAY</div></div>
                 <canvas id="gameCanvas" width="1600" height="900"></canvas>
             </div>
             <div id="right-stats" class="stats-panel"></div>
+        </div>
+    </div>
+
+    <!-- 8. MATCHDAY RESULTS SCREEN -->
+    <div id="screen-results" class="screen hidden">
+        <div class="menu-box large">
+            <h1>Matchday Results</h1>
+            <div id="results-user-match" style="margin-bottom:20px;"></div>
+            <div style="font-family:'Barlow Condensed',sans-serif; font-size:11px; letter-spacing:3px; color:#44445a; text-align:center; margin-bottom:12px; text-transform:uppercase; border-bottom:1px solid rgba(255,255,255,0.06); padding-bottom:10px;">Other League Results</div>
+            <div id="results-other-matches" style="margin-bottom:20px; overflow-y:auto; flex:1;"></div>
+            <button id="btn-results-continue" class="btn">Continue</button>
         </div>
     </div>
 

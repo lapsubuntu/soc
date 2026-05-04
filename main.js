@@ -1,156 +1,59 @@
-import { Vector } from './vector.js';
-import { Ball } from './ball.js';
-import { Player } from './player.js';
-import { pm } from './particles.js';
+import { FORMATIONS, initMatch, pauseMatch, resumeMatch, resumeFromHalftime, queueSubstitution } from './engine.js';
+import { generateLogoSVG } from './branding.js';
+import { generateUniqueTeamName, generateUniqueColor, generateRoster } from './namegen.js';
+import { getTeamStarRating, renderStars, getPowerLabel, calculateTeamBudget, calculatePlayerOVR, calculatePlayerValue } from './teampower.js';
+import { worldLeagues, initWorld, simulateWorldMatchweek, processSeasonEnd, advanceWorldConditionAndInjuries } from './world.js';
+import { initMarket, refreshMarket, transferList, userBudget, executeTransfer, awardMatchMoney, awardSeasonPrize, simulateAITransfer } from './market.js';
+import { newsFeed, addNews, generateMatchNews, generateTransferNews, generateSeasonNews, generateMatchMVPNews, generateOtherClubResultNews, generatePOTWNews, generateAITransferNews, generateInjuryNews, generateRecoveryNews } from './news.js';
 
-// --- 1. DOM ELEMENTS & STATE ---
+// --- DOM ELEMENTS & STATE ---
 const screenCreate = document.getElementById('screen-create');
+const screenDashboard = document.getElementById('screen-dashboard');
 const screenTable = document.getElementById('screen-table');
 const screenManage = document.getElementById('screen-manage');
 const screenMatch = document.getElementById('screen-match');
+const screenResults = document.getElementById('screen-results');
+const screenWorld = document.getElementById('screen-world');
+const screenMarket = document.getElementById('screen-market');
+const screenClubStats = document.getElementById('screen-club-stats');
+const topNav = document.getElementById('top-nav');
 
-const btnCreate = document.getElementById('btn-create');
-const btnToManage = document.getElementById('btn-to-manage');
-const btnPlayMatch = document.getElementById('btn-play-match');
-
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
-const width = canvas.width;
-const height = canvas.height;
-
-// --- 2. META-GAME DATA ---
-const PREFIXES = ["Real", "Sporting", "Dynamo", "Inter", "FC", "Atletico", "United", "Racing"];
-const SUFFIXES = ["City", "Rovers", "Wanderers", "Boys", "Strikers", "Titans", "Athletic", "Town"];
-const FIRST_NAMES = ["John", "Alex", "David", "Chris", "Tom", "James", "Luke", "Paul", "Sam", "Leo"];
-const LAST_NAMES = ["Smith", "Johnson", "Williams", "Brown", "Jones", "Garcia", "Miller", "Davis", "Moore"];
-const COLORS = ['#FF4136', '#0074D9', '#2ECC40', '#FF851B', '#B10DC9', '#FFDC00', '#F012BE', '#FFFFFF', '#000000'];
-
-const FORMATIONS = [
-    [{angle: -Math.PI/3, dist: 250}, {angle: Math.PI/3, dist: 250}, {angle: 0, dist: 150}, {angle: -Math.PI/6, dist: 100}, {angle: Math.PI/6, dist: 100}], 
-    [{angle: -Math.PI/6, dist: 300}, {angle: Math.PI/6, dist: 300}, {angle: Math.PI, dist: 200}, {angle: -Math.PI/4, dist: 150}, {angle: Math.PI/4, dist: 150}], 
-    [{angle: -Math.PI/2, dist: 350}, {angle: Math.PI/2, dist: 350}, {angle: 0, dist: 300}, {angle: -Math.PI/3, dist: 150}, {angle: Math.PI/3, dist: 150}], 
-    [{angle: 0, dist: 400}, {angle: Math.PI, dist: 250}, {angle: Math.PI/4, dist: 250}, {angle: -Math.PI/4, dist: 250}, {angle: 0, dist: 150}], 
-];
-
-let league = [];
+let season = 1;
 let matchweek = 1;
-let userTeamIndex = 0;
+let userLeagueIndex = 2; 
 let currentOpponentIndex = 1;
+let userTeamRef = null;
 
 let selectedBenchIndex = null;
 let selectedPitchIndex = null;
+let selectedMarketIndex = null;
+let selectedSellIndex = null;
 
-// --- 3. MATCH STATE ---
-const ball = new Ball(width / 2, height / 2);
-const goalY = height / 2;
-const goalHalfWidth = 70;
-const leftGoalPos = new Vector(0, goalY);
-const rightGoalPos = new Vector(width, goalY);
+let newsInterval = null;
+let currentNewsIndex = 0;
 
-let teamLeft = [];
-let teamRight = [];
-let teamLeftOutfield = [];
-let teamRightOutfield = [];
-let allPlayers = [];
-let allOutfieldPlayers = [];
+let matchState = 'PRE_GAME'; 
+let subsRemaining = 3;
+let lastMatchRevenue = 0;
 
-let isMatchActive = false;
-let matchFrames = 0;
-const MAX_MATCH_FRAMES = 3600; 
-let scoreLeft = 0;
-let scoreRight = 0;
-let owner = null; 
-let lastTouch = null; 
-let contestCooldown = 0; 
-let passLockout = 0; 
-let passCooldown = 0; 
-let passFrustration = 0; 
-let shotGracePeriod = 0; 
-let leftDiver = null;
-let rightDiver = null;
-let uiUpdateTimer = 0;
-let screenShake = 0;
-let gameLoopId = null;
+let existingNames = [];
+let existingColors = [];
 
-// --- 4. UTILITY & GENERATOR FUNCTIONS ---
+// --- TACTICS BOARD STATE ---
+let tacticCtx = document.getElementById('tacticCanvas').getContext('2d');
+let isDrawingTactic = false;
+let currentBrush = 'runs'; // 'runs', 'defRuns', 'passes', 'shots', 'eraser'
+let tacticStartPoint = null;
+let curveState = 0; // 0: OFF, 1: LEFT, -1: RIGHT
 
-function hexToRgbVals(hex) {
-    let r = 0, g = 0, b = 0;
-    if (hex.length === 4) {
-        r = parseInt(hex[1]+hex[1], 16);
-        g = parseInt(hex[2]+hex[2], 16);
-        b = parseInt(hex[3]+hex[3], 16);
-    } else if (hex.length === 7) {
-        r = parseInt(hex.substring(1, 3), 16);
-        g = parseInt(hex.substring(3, 5), 16);
-        b = parseInt(hex.substring(5, 7), 16);
-    }
-    return { r: r/255, g: g/255, b: b/255 };
-}
+// Drawn lines saved normalized (0 to 1) so it works on any resolution
+let drawnTactics = { runs: [], defRuns: [], passes: [], shots: [] };
 
-function generateLogoSVG(teamColor, teamName) {
-    const shapes = ['triangle', 'square', 'circle', 'ellipse', 'diamond', 'shield'];
-    const fills = ['#ffffff', '#222222', '#333333', '#dddddd', '#f4f4f4', '#111111'];
-    const symbols = ['✦', '★', '⚽', '♠', '♣', '♦', '♥', '⚡', '⚔', '🛡', '⚓', '♚', '♛', '🦅', '🦁', '🐉', '🐺', '🐻', '🔥', '🗡'];
+// Inject extra visual divs for the tactic board CSS once
+const boardContainer = document.getElementById('tactic-board');
+boardContainer.insertAdjacentHTML('beforeend', '<div class="center-circle"></div><div class="penalty-box-left"></div><div class="penalty-box-right"></div>');
 
-    let isSymbolOnly = Math.random() < 0.25;
-    let useInitials = Math.random() < 0.5;
-
-    let initials = teamName.split(' ').map(w => w[0]).join('').substring(0, 3).toUpperCase();
-    let symbol = symbols[Math.floor(Math.random() * symbols.length)];
-    
-    let shape = shapes[Math.floor(Math.random() * shapes.length)];
-    let fill = fills[Math.floor(Math.random() * fills.length)];
-    
-    let textFill = teamColor;
-    let textStroke = '#ffffff';
-
-    let shapeSVG = "";
-
-    if (isSymbolOnly) {
-        textStroke = '#111111'; 
-    } else {
-        let strokeWidth = 8;
-        if (shape === 'triangle') shapeSVG = `<polygon points="10,10 90,10 50,90" fill="${fill}" stroke="${teamColor}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>`;
-        else if (shape === 'square') shapeSVG = `<rect x="15" y="15" width="70" height="70" fill="${fill}" stroke="${teamColor}" stroke-width="${strokeWidth}" rx="8"/>`;
-        else if (shape === 'circle') shapeSVG = `<circle cx="50" cy="50" r="40" fill="${fill}" stroke="${teamColor}" stroke-width="${strokeWidth}"/>`;
-        else if (shape === 'ellipse') shapeSVG = `<ellipse cx="50" cy="50" rx="45" ry="35" fill="${fill}" stroke="${teamColor}" stroke-width="${strokeWidth}"/>`;
-        else if (shape === 'diamond') shapeSVG = `<polygon points="50,10 90,50 50,90 10,50" fill="${fill}" stroke="${teamColor}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>`;
-        else if (shape === 'shield') shapeSVG = `<path d="M 15 15 L 85 15 L 85 45 C 85 75 50 95 50 95 C 50 95 15 75 15 45 Z" fill="${fill}" stroke="${teamColor}" stroke-width="${strokeWidth}" stroke-linejoin="round"/>`;
-
-        textStroke = (fill === '#ffffff' || fill === '#f4f4f4' || fill === '#dddddd') ? '#111111' : '#ffffff';
-    }
-
-    let innerContent = useInitials && !isSymbolOnly ? initials : symbol;
-    let fontSize = (useInitials && !isSymbolOnly) ? (initials.length === 3 ? "28" : "36") : (isSymbolOnly ? "75" : "45");
-    let textY = (useInitials && !isSymbolOnly) ? "54" : "55";
-    
-    let f = hexToRgbVals(textFill);
-    let s = hexToRgbVals(textStroke);
-
-    let filterSVG = `
-    <defs>
-        <filter id="recolor">
-            <feColorMatrix in="SourceAlpha" type="matrix" values="0 0 0 0 ${f.r}  0 0 0 0 ${f.g}  0 0 0 0 ${f.b}  0 0 0 1 0" result="fill"/>
-            <feMorphology in="SourceAlpha" operator="dilate" radius="2.5" result="dilated"/>
-            <feColorMatrix in="dilated" type="matrix" values="0 0 0 0 ${s.r}  0 0 0 0 ${s.g}  0 0 0 0 ${s.b}  0 0 0 1 0" result="stroke"/>
-            <feMerge>
-                <feMergeNode in="stroke"/>
-                <feMergeNode in="fill"/>
-            </feMerge>
-        </filter>
-    </defs>`;
-
-    let textSVG = `<text x="50" y="${textY}" font-size="${fontSize}" font-family="sans-serif" font-weight="bold" text-anchor="middle" dominant-baseline="middle" filter="url(#recolor)">${innerContent}</text>`;
-    let svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100">${filterSVG}${shapeSVG}${textSVG}</svg>`;
-    
-    return 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-}
-
-function randomName() {
-    return FIRST_NAMES[Math.floor(Math.random()*FIRST_NAMES.length)] + " " + LAST_NAMES[Math.floor(Math.random()*LAST_NAMES.length)];
-}
-
+// --- GENERATORS & UTILS ---
 function getPhaseInfo(val) {
     if(val < 20) return {text: "Terrible", color: "#FF4136"};
     if(val < 40) return {text: "Bad", color: "#FF851B"};
@@ -159,124 +62,352 @@ function getPhaseInfo(val) {
     return {text: "On Fire", color: "#FFDC00"};
 }
 
-function generateRoster() {
-    let roster = [];
-    for(let i=0; i<10; i++) {
-        let stats = {
-            speed: 3.0 + Math.random() * 1.2,      
-            aoc: 30 + Math.random() * 15,          
-            passAcc: 0.5 + Math.random() * 0.5,    
-            passPow: 22 + Math.random() * 10,      
-            kickAcc: 0.4 + Math.random() * 0.6,    
-            kickPow: 26 + Math.random() * 12,
-            dribble: 0.3 + Math.random() * 0.6,    
-            confidence: 0.2 + Math.random() * 0.8,
-            reaction: Math.floor(8 + Math.random() * 12), 
-            aggression: 0.2 + Math.random() * 0.8, 
-            defStyle: ['Tight', 'Zonal', 'Interceptor'][Math.floor(Math.random() * 3)]
-        };
-        roster.push({ 
-            name: randomName(), 
-            number: i+2, 
-            stats: stats,
-            phaseValue: Math.floor(40 + Math.random() * 20) 
-        });
+function getLeagueZoneClass(leagueIdx, pos) {
+    if (leagueIdx === 0) { 
+        if (pos >= 9) return 'zone-releg';
+    } else if (leagueIdx === 1) { 
+        if (pos <= 4) return 'zone-promo';
+        if (pos >= 10) return 'zone-releg';
+    } else if (leagueIdx === 2) { 
+        if (pos <= 5) return 'zone-promo';
     }
-    return roster;
+    return 'zone-neu';
 }
 
-function createTeam(name, color, shapeIdx) {
+function generateNewTeam(tier = 3) {
+    let aiColor = generateUniqueColor(existingColors);
+    existingColors.push(aiColor);
+    let aiName = generateUniqueTeamName(existingNames);
+    existingNames.push(aiName.toLowerCase());
+    let aiShape = Math.floor(Math.random() * FORMATIONS.length);
+    
+    let rosterTier = tier === 1 ? 1 : (tier === 2 ? 2 : 3);
+    let roster = generateRoster(rosterTier);
+    while(roster.length < 20) roster.push(generateRoster(rosterTier)[0]);
+
+    let statMod = tier === 1 ? 1.25 : (tier === 2 ? 1.10 : 1.0);
+    let phaseBase = tier === 1 ? 70 : (tier === 2 ? 50 : 35);
+
+    for (let p of roster) {
+        p.phaseValue = Math.min(100, Math.floor(phaseBase + Math.random() * 35));
+        p.stats.speed *= statMod;
+        p.stats.passAcc = Math.min(1.0, p.stats.passAcc * statMod);
+        p.stats.kickPow *= statMod;
+        p.stats.dribble = Math.min(1.0, p.stats.dribble * statMod);
+        if (p.stats.aggression) p.stats.aggression = Math.min(1.0, p.stats.aggression * statMod);
+        p.stats.reaction = Math.max(5, p.stats.reaction / statMod);
+    }
+    
     return {
-        name: name, color: color, shape: FORMATIONS[shapeIdx],
-        logo: generateLogoSVG(color, name), 
-        roster: generateRoster(),
-        pts: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0
+        name: aiName, color: aiColor, shape: FORMATIONS[aiShape],
+        logo: generateLogoSVG(aiColor, aiName), 
+        roster: roster,
+        pts: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0,
+        form: [],
+        tactics: { runs: [], defRuns: [], passes: [], shots: [] } 
     };
 }
 
-function assignRoles(outfieldArray) {
-    if (!outfieldArray || outfieldArray.length === 0) return;
-    let players = [...outfieldArray];
+// --- LOGO PREVIEW LIVE UPDATE ---
+function updateLogoPreview() {
+    let name = document.getElementById('club-name').value || "FC";
+    let color = document.getElementById('club-color').value;
+    let shape = document.getElementById('logo-shape').value;
+    let icon = document.getElementById('logo-icon').value;
+    let bg = document.getElementById('logo-bg').value;
     
-    players.sort((a, b) => b.effStats.speed - a.effStats.speed);
-    if (players.length > 0) { let w1 = players.shift(); w1.role = 'Winger'; w1.wingerSide = -1; }
-    if (players.length > 0) { let w2 = players.shift(); w2.role = 'Winger'; w2.wingerSide = 1; }
-
-    players.sort((a, b) => (b.effStats.kickAcc + b.effStats.kickPow) - (a.effStats.kickAcc + a.effStats.kickPow));
-    if (players.length > 0) { let st = players.shift(); st.role = 'Striker'; }
-    
-    while (players.length > 0) { 
-        let sp = players.shift(); sp.role = 'Support'; 
-    }
+    let svgData = generateLogoSVG(color, name, shape, icon, bg);
+    document.getElementById('logo-preview').src = svgData;
 }
 
-function resetField(kickoffTeam = null) {
-    ball.pos = new Vector(width / 2, height / 2);
-    ball.vel.mult(0);
-    ball.isShot = false;
-    ball.spin = 0;
-    ball.history = [];
-    
-    owner = null;
-    lastTouch = null;
-    shotGracePeriod = 0;
-    passLockout = 60; 
-    
-    for (let p of allPlayers) {
-        p.pos = p.startPos.copy();
-        p.vel.mult(0);
-        p.isJuking = false;
-        p.isShielding = false;
-        p.stunTimer = 0;
-        p.lookDir = teamLeft.includes(p) ? new Vector(1, 0) : new Vector(-1, 0);
-    }
+document.getElementById('club-name').addEventListener('input', updateLogoPreview);
+document.getElementById('club-color').addEventListener('input', updateLogoPreview);
+document.getElementById('logo-shape').addEventListener('change', updateLogoPreview);
+document.getElementById('logo-icon').addEventListener('change', updateLogoPreview);
+document.getElementById('logo-bg').addEventListener('change', updateLogoPreview);
 
-    if (kickoffTeam) {
-        let kickoffPlayer = kickoffTeam === teamLeft ? teamLeftOutfield[teamLeftOutfield.length - 1] : teamRightOutfield[teamRightOutfield.length - 1];
-        kickoffPlayer.pos = new Vector(width / 2, height / 2);
-        owner = kickoffPlayer;
-        passLockout = 45; 
-        contestCooldown = 45; 
-    }
-}
+updateLogoPreview();
 
-// --- 5. UI NAVIGATION & RENDERING ---
 
-btnCreate.addEventListener('click', () => {
+// --- INITIALIZATION ---
+document.getElementById('btn-create').addEventListener('click', () => {
     let uName = document.getElementById('club-name').value || "My FC";
     let uColor = document.getElementById('club-color').value;
     let uShape = parseInt(document.getElementById('club-shape').value);
     
-    league.push(createTeam(uName, uColor, uShape));
-    
-    for(let i=0; i<11; i++) {
-        let aiName = PREFIXES[Math.floor(Math.random()*PREFIXES.length)] + " " + SUFFIXES[Math.floor(Math.random()*SUFFIXES.length)];
-        let aiColor = COLORS[i % COLORS.length];
-        let aiShape = Math.floor(Math.random() * FORMATIONS.length);
-        league.push(createTeam(aiName, aiColor, aiShape));
-    }
-    
-    renderTable();
-    screenCreate.classList.remove('active');
-    screenTable.classList.add('active');
+    let logoShape = document.getElementById('logo-shape').value;
+    let logoIcon = document.getElementById('logo-icon').value;
+    let logoBg = document.getElementById('logo-bg').value;
+
+    existingNames.push(uName.toLowerCase());
+    existingColors.push(uColor);
+
+    let roster = generateRoster(3);
+    while(roster.length < 20) roster.push(generateRoster(3)[0]); 
+
+    userTeamRef = {
+        name: uName, color: uColor, shape: FORMATIONS[uShape],
+        logo: generateLogoSVG(uColor, uName, logoShape, logoIcon, logoBg), 
+        roster: roster,
+        pts: 0, w: 0, d: 0, l: 0, gf: 0, ga: 0,
+        form: [],
+        tactics: { runs: [], defRuns: [], passes: [], shots: [] } 
+    };
+
+    initWorld(userTeamRef, generateNewTeam);
+    let startingStars = getTeamStarRating(userTeamRef);
+    initMarket(calculateTeamBudget(startingStars));
+    refreshMarket(worldLeagues, userTeamRef);
+
+    addNews(
+        `Welcome to ${userTeamRef.name}!`,
+        `The board is thrilled to have you lead the club. Your managerial journey begins in Division 3.`,
+        userTeamRef.logo,
+        "Club Announcement"
+    );
+
+    topNav.classList.remove('hidden');
+    renderTopNav();
+    switchScreen('screen-dashboard', 'nav-btn-home');
 });
 
+// --- NAVIGATION CONTROLLER ---
+function switchScreen(screenId, btnId) {
+    [screenCreate, screenDashboard, screenTable, screenManage, screenMatch, screenResults, screenWorld, screenMarket, screenClubStats].forEach(s => {
+        if(s) {
+            s.classList.remove('active');
+            s.classList.add('hidden');
+        }
+    });
+    
+    document.querySelectorAll('.nav-btn').forEach(btn => btn.classList.remove('active'));
+    
+    document.getElementById(screenId).classList.remove('hidden');
+    document.getElementById(screenId).classList.add('active');
+    
+    if(btnId) document.getElementById(btnId).classList.add('active');
+
+    if(screenId === 'screen-dashboard') renderDashboard();
+    if(screenId === 'screen-table') renderTable();
+    if(screenId === 'screen-club-stats') renderClubStats();
+    if(screenId === 'screen-manage') {
+        renderManageScreen();
+        renderTacticCanvas();
+    }
+    if(screenId === 'screen-world') renderWorldScreen();
+    if(screenId === 'screen-market') renderMarketScreen();
+
+    if(screenId !== 'screen-dashboard' && newsInterval) {
+        clearInterval(newsInterval);
+    }
+}
+
+document.getElementById('nav-btn-home').addEventListener('click', () => switchScreen('screen-dashboard', 'nav-btn-home'));
+document.getElementById('nav-btn-club').addEventListener('click', () => switchScreen('screen-club-stats', 'nav-btn-club'));
+document.getElementById('nav-btn-table').addEventListener('click', () => switchScreen('screen-table', 'nav-btn-table'));
+
+document.getElementById('nav-btn-manage').addEventListener('click', () => {
+    switchScreen('screen-manage', 'nav-btn-manage');
+});
+
+document.getElementById('nav-btn-world').addEventListener('click', () => switchScreen('screen-world', 'nav-btn-world'));
+document.getElementById('nav-btn-market').addEventListener('click', () => switchScreen('screen-market', 'nav-btn-market'));
+
+function renderTopNav() {
+    document.getElementById('nav-logo').src = userTeamRef.logo;
+    document.getElementById('nav-logo').style.display = 'inline-block';
+    document.getElementById('nav-team-name').innerText = userTeamRef.name.toUpperCase();
+    document.getElementById('nav-budget').innerText = `€ ${userBudget.toFixed(1)}M`;
+}
+
+// --- 1. DASHBOARD UI ---
+function resetNewsInterval() {
+    clearInterval(newsInterval);
+    if (newsFeed.length > 1) {
+        newsInterval = setInterval(() => {
+            currentNewsIndex = (currentNewsIndex + 1) % newsFeed.length;
+            updateNewsUI(currentNewsIndex);
+        }, 5500);
+    }
+}
+
+document.getElementById('btn-news-prev').addEventListener('click', () => {
+    currentNewsIndex = (currentNewsIndex - 1 + newsFeed.length) % newsFeed.length;
+    updateNewsUI(currentNewsIndex);
+    resetNewsInterval();
+});
+
+document.getElementById('btn-news-next').addEventListener('click', () => {
+    currentNewsIndex = (currentNewsIndex + 1) % newsFeed.length;
+    updateNewsUI(currentNewsIndex);
+    resetNewsInterval();
+});
+
+function renderDashboard() {
+    let myLeague = worldLeagues[userLeagueIndex].teams;
+    let nextOpp = myLeague[currentOpponentIndex];
+    document.getElementById('dash-matchweek').innerText = `Matchweek ${matchweek}`;
+    document.getElementById('dash-opp-logo').src = nextOpp.logo;
+    document.getElementById('dash-opp-name').innerText = nextOpp.name.toUpperCase();
+    document.getElementById('dash-opp-stars').innerText = renderStars(getTeamStarRating(nextOpp));
+
+    let sortedLeague = [...myLeague].sort((a,b) => {
+        if(b.pts !== a.pts) return b.pts - a.pts;
+        return (b.gf - b.ga) - (a.gf - a.ga);
+    });
+    
+    let dashBody = document.getElementById('dash-standings-body');
+    dashBody.innerHTML = '';
+    
+    sortedLeague.slice(0, 5).forEach((team, index) => {
+        let tr = document.createElement('tr');
+        if(team === userTeamRef) tr.style.backgroundColor = 'rgba(0, 230, 118, 0.15)';
+        let zoneClass = getLeagueZoneClass(userLeagueIndex, index + 1);
+        tr.innerHTML = `
+            <td><div class="pos-badge ${zoneClass}">${index + 1}</div></td>
+            <td style="text-align:left; font-weight:bold;">${team.name}</td>
+            <td>${team.gf - team.ga}</td>
+            <td>${team.pts}</td>
+        `;
+        dashBody.appendChild(tr);
+    });
+
+    let totalOvr = userTeamRef.roster.reduce((sum, p) => sum + calculatePlayerOVR(p.stats), 0);
+    let avgOvr = Math.floor(totalOvr / userTeamRef.roster.length);
+    document.getElementById('dash-team-ovr').innerText = avgOvr;
+    document.getElementById('dash-team-stars').innerText = renderStars(getTeamStarRating(userTeamRef));
+
+    document.getElementById('dash-budget-display').innerText = `€ ${userBudget.toFixed(1)}M`;
+
+    currentNewsIndex = 0;
+    updateNewsUI(currentNewsIndex);
+    resetNewsInterval();
+}
+
+function updateNewsUI(index) {
+    if (newsFeed.length === 0) return;
+    let item = newsFeed[index];
+    
+    let bgImg = document.getElementById('news-bg-img');
+    bgImg.style.backgroundImage = `url('${item.logoUrl}')`;
+    
+    document.getElementById('news-tag').innerText = item.tag;
+    document.getElementById('news-headline').innerText = item.headline;
+    document.getElementById('news-subheadline').innerText = item.subheadline;
+
+    let dotsDiv = document.getElementById('news-indicators');
+    dotsDiv.innerHTML = '';
+    newsFeed.forEach((_, i) => {
+        let dot = document.createElement('div');
+        dot.className = 'news-dot' + (i === index ? ' active' : '');
+        dotsDiv.appendChild(dot);
+    });
+}
+
+document.getElementById('tile-standings').addEventListener('click', () => switchScreen('screen-table', 'nav-btn-table'));
+document.getElementById('tile-squad').addEventListener('click', () => switchScreen('screen-manage', 'nav-btn-manage'));
+document.getElementById('tile-market').addEventListener('click', () => switchScreen('screen-market', 'nav-btn-market'));
+
+document.getElementById('btn-dash-play').addEventListener('click', (e) => {
+    e.stopPropagation();
+    if (matchState === 'PRE_GAME') subsRemaining = 3; 
+    switchScreen('screen-manage');
+});
+
+document.getElementById('tile-next-match').addEventListener('click', () => {
+    if (matchState === 'PRE_GAME') subsRemaining = 3;
+    switchScreen('screen-manage');
+});
+
+// --- 2. LEAGUE TABLE UI ---
+document.getElementById('tab-standings').addEventListener('click', () => {
+    document.getElementById('tab-standings').classList.add('active');
+    document.getElementById('tab-stats').classList.remove('active');
+    document.getElementById('view-standings').classList.add('active');
+    document.getElementById('view-standings').classList.remove('hidden');
+    document.getElementById('view-stats').classList.add('hidden');
+    document.getElementById('view-stats').classList.remove('active');
+});
+
+document.getElementById('tab-stats').addEventListener('click', () => {
+    document.getElementById('tab-stats').classList.add('active');
+    document.getElementById('tab-standings').classList.remove('active');
+    document.getElementById('view-stats').classList.add('active');
+    document.getElementById('view-stats').classList.remove('hidden');
+    document.getElementById('view-standings').classList.add('hidden');
+    document.getElementById('view-standings').classList.remove('active');
+    renderLeagueLeaders();
+});
+
+function renderLeagueLeaders() {
+    let allPlayers = [];
+    let myLeagueTeams = worldLeagues[userLeagueIndex].teams;
+    
+    myLeagueTeams.forEach(team => {
+        team.roster.forEach(p => {
+            allPlayers.push({ player: p, team: team });
+        });
+    });
+
+    let htmlScorers = '';
+    let topScorers = [...allPlayers].sort((a,b) => b.player.seasonStats.goals - a.player.seasonStats.goals).slice(0, 10);
+    topScorers.forEach((item, i) => {
+        if (item.player.seasonStats.goals === 0) return;
+        htmlScorers += `
+            <div class="stat-row">
+                <div class="stat-player-info"><b>${i+1}.</b> <img src="${item.team.logo}" width="16" height="16"> ${item.player.name}</div>
+                <div class="stat-value">${item.player.seasonStats.goals}</div>
+            </div>`;
+    });
+    document.getElementById('list-scorers').innerHTML = htmlScorers || '<div style="padding:15px; color:#777; text-align:center;">No data available.</div>';
+
+    let htmlAssists = '';
+    let topAssists = [...allPlayers].sort((a,b) => b.player.seasonStats.assists - a.player.seasonStats.assists).slice(0, 10);
+    topAssists.forEach((item, i) => {
+        if (item.player.seasonStats.assists === 0) return;
+        htmlAssists += `
+            <div class="stat-row">
+                <div class="stat-player-info"><b>${i+1}.</b> <img src="${item.team.logo}" width="16" height="16"> ${item.player.name}</div>
+                <div class="stat-value">${item.player.seasonStats.assists}</div>
+            </div>`;
+    });
+    document.getElementById('list-assists').innerHTML = htmlAssists || '<div style="padding:15px; color:#777; text-align:center;">No data available.</div>';
+
+    let htmlTackles = '';
+    let topTackles = [...allPlayers].sort((a,b) => b.player.seasonStats.tackles - a.player.seasonStats.tackles).slice(0, 10);
+    topTackles.forEach((item, i) => {
+        if (item.player.seasonStats.tackles === 0) return;
+        htmlTackles += `
+            <div class="stat-row">
+                <div class="stat-player-info"><b>${i+1}.</b> <img src="${item.team.logo}" width="16" height="16"> ${item.player.name}</div>
+                <div class="stat-value">${item.player.seasonStats.tackles}</div>
+            </div>`;
+    });
+    document.getElementById('list-defenders').innerHTML = htmlTackles || '<div style="padding:15px; color:#777; text-align:center;">No data available.</div>';
+}
+
 function renderTable() {
-    document.getElementById('matchweek-display').innerText = matchweek;
+    document.getElementById('matchweek-display').innerText = `${matchweek}/11`;
+    document.getElementById('league-title-display').innerText = worldLeagues[userLeagueIndex].name;
+    
     let tbody = document.getElementById('league-body');
     tbody.innerHTML = '';
     
-    let sortedLeague = [...league].sort((a,b) => {
+    let myLeague = worldLeagues[userLeagueIndex].teams;
+    let sortedLeague = [...myLeague].sort((a,b) => {
         if(b.pts !== a.pts) return b.pts - a.pts;
         return (b.gf - b.ga) - (a.gf - a.ga);
     });
 
     sortedLeague.forEach((team, index) => {
         let tr = document.createElement('tr');
-        if(team === league[userTeamIndex]) tr.className = 'user-team-row';
+        if(team === userTeamRef) tr.className = 'user-team-row';
+        let stars = getTeamStarRating(team);
+        let zoneClass = getLeagueZoneClass(userLeagueIndex, index + 1);
         tr.innerHTML = `
-            <td>${index + 1}</td>
+            <td><div class="pos-badge ${zoneClass}">${index + 1}</div></td>
             <td class="table-club-name"><img src="${team.logo}" class="club-logo" width="24" height="24"> ${team.name}</td>
+            <td style="color:#FFD700; font-size:13px;">${renderStars(stars)}</td>
             <td>${team.w + team.d + team.l}</td>
             <td>${team.w}</td><td>${team.d}</td><td>${team.l}</td>
             <td>${team.gf}</td><td>${team.ga}</td><td>${team.gf - team.ga}</td>
@@ -284,36 +415,148 @@ function renderTable() {
         `;
         tbody.appendChild(tr);
     });
+
+    let nextOpp = myLeague[currentOpponentIndex];
+    let nextStars = getTeamStarRating(nextOpp);
+    let pl = getPowerLabel(nextStars);
+    document.getElementById('next-opponent-banner').innerHTML = `
+        <div style="font-size:11px; text-transform:uppercase; letter-spacing:2px; color:#777; margin-bottom:6px;">Next Opponent</div>
+        <div style="display:flex; align-items:center; justify-content:center; gap:10px; background:#1a1a1a; border:1px solid #444; border-radius:8px; padding:10px 18px; margin-bottom: 20px;">
+            <img src="${nextOpp.logo}" width="32" height="32">
+            <span style="font-size:17px; font-weight:bold; color:#fff;">${nextOpp.name}</span>
+            <span style="font-size:13px; color:#FFD700;">${renderStars(nextStars)}</span>
+            <span style="font-size:12px; font-weight:bold; padding:2px 8px; border-radius:4px; background:${pl.color}22; color:${pl.color}; border:1px solid ${pl.color}44;">${pl.text}</span>
+        </div>`;
+
+    if (document.getElementById('tab-stats').classList.contains('active')) {
+        renderLeagueLeaders();
+    }
 }
 
-btnToManage.addEventListener('click', () => {
-    screenTable.classList.remove('active');
-    screenManage.classList.add('active');
-    renderManageScreen();
+document.getElementById('btn-play-match-table').addEventListener('click', () => {
+    if (matchState === 'PRE_GAME') subsRemaining = 3; 
+    switchScreen('screen-manage');
 });
 
+// --- 2B. CLUB STATS UI ---
+function renderClubStats() {
+    document.getElementById('club-stats-name').innerText = userTeamRef.name;
+    document.getElementById('club-stats-budget').innerText = `€ ${userBudget.toFixed(1)}M`;
+
+    // Form
+    let formHtml = '';
+    if (userTeamRef.form.length === 0) {
+        formHtml = '<span style="color:#777;">No matches played yet.</span>';
+    } else {
+        userTeamRef.form.forEach(res => {
+            let cls = res === 'W' ? 'form-w' : (res === 'D' ? 'form-d' : 'form-l');
+            formHtml += `<div class="form-badge ${cls}">${res}</div>`;
+        });
+    }
+    document.getElementById('club-stats-form').innerHTML = formHtml;
+
+    // Injuries
+    let injHtml = '';
+    let injuries = userTeamRef.roster.filter(p => p.injuryTimer > 0);
+    if (injuries.length === 0) {
+        injHtml = '<span style="color:#00e676;">No current injuries.</span>';
+    } else {
+        injuries.forEach(p => {
+            injHtml += `<div style="display:flex; justify-content:space-between; background:rgba(255,61,61,0.1); padding:4px 8px; border-radius:4px; border:1px solid rgba(255,61,61,0.3);">
+                <span>${p.name}</span> <span style="color:#ff3d3d; font-weight:bold;">${p.injuryTimer} Wks</span>
+            </div>`;
+        });
+    }
+    document.getElementById('club-stats-injuries').innerHTML = injHtml;
+
+    // Top Scorers
+    let htmlScorers = '';
+    let topScorers = [...userTeamRef.roster].sort((a,b) => b.seasonStats.goals - a.seasonStats.goals).slice(0, 5);
+    topScorers.forEach((p, i) => {
+        if (p.seasonStats.goals === 0) return;
+        htmlScorers += `
+            <div class="stat-row">
+                <div class="stat-player-info"><b>${i+1}.</b> ${p.name}</div>
+                <div class="stat-value">${p.seasonStats.goals}</div>
+            </div>`;
+    });
+    document.getElementById('club-top-scorers').innerHTML = htmlScorers || '<div style="padding:15px; color:#777; text-align:center;">No goals scored yet.</div>';
+
+    // Top Assists
+    let htmlAssists = '';
+    let topAssists = [...userTeamRef.roster].sort((a,b) => b.seasonStats.assists - a.seasonStats.assists).slice(0, 5);
+    topAssists.forEach((p, i) => {
+        if (p.seasonStats.assists === 0) return;
+        htmlAssists += `
+            <div class="stat-row">
+                <div class="stat-player-info"><b>${i+1}.</b> ${p.name}</div>
+                <div class="stat-value">${p.seasonStats.assists}</div>
+            </div>`;
+    });
+    document.getElementById('club-top-assists').innerHTML = htmlAssists || '<div style="padding:15px; color:#777; text-align:center;">No assists recorded yet.</div>';
+}
+
+// --- 3. SQUAD MANAGEMENT & TACTICS UI ---
+
+document.getElementById('tab-squad-view').addEventListener('click', () => {
+    document.getElementById('tab-squad-view').classList.add('active');
+    document.getElementById('tab-tactic-view').classList.remove('active');
+    document.getElementById('manage-squad-content').classList.remove('hidden');
+    document.getElementById('manage-tactic-content').classList.add('hidden');
+});
+document.getElementById('tab-tactic-view').addEventListener('click', () => {
+    document.getElementById('tab-tactic-view').classList.add('active');
+    document.getElementById('tab-squad-view').classList.remove('active');
+    document.getElementById('manage-tactic-content').classList.remove('hidden');
+    document.getElementById('manage-squad-content').classList.add('hidden');
+});
+
+function getPlayerTacticCoords(index, shape) {
+    if (index === 0) return { x: 800 * 0.05, y: 450 * 0.5 }; 
+    let formObj = shape[index - 1];
+    let engineXOffset = Math.cos(formObj.angle) * formObj.dist * 0.6;
+    let engineYOffset = Math.sin(formObj.angle) * formObj.dist * 1.3;
+    
+    let px = 50 + (engineXOffset / 800) * 50; 
+    let py = 50 + (engineYOffset / 450) * 50;
+
+    let finalX = (Math.max(10, Math.min(90, px)) / 100) * 800;
+    let finalY = (Math.max(10, Math.min(90, py)) / 100) * 450;
+    
+    return { x: finalX, y: finalY };
+}
+
 function renderManageScreen() {
-    let team = league[userTeamIndex];
+    let team = userTeamRef;
     let benchDiv = document.getElementById('bench-list');
     benchDiv.innerHTML = '';
 
-    for(let i=6; i<10; i++) { 
+    document.getElementById('subs-remaining').innerText = `Subs: ${subsRemaining}/3`;
+    document.getElementById('subs-remaining').style.color = subsRemaining > 0 ? 'var(--accent)' : '#ff3d3d';
+
+    let currentlySelectedPlayer = null;
+    if (selectedBenchIndex !== null) currentlySelectedPlayer = team.roster[selectedBenchIndex];
+    if (selectedPitchIndex !== null) currentlySelectedPlayer = team.roster[selectedPitchIndex];
+
+    for(let i=6; i<team.roster.length; i++) { 
         let p = team.roster[i];
         let phase = getPhaseInfo(p.phaseValue);
+        let ovr = calculatePlayerOVR(p.stats);
+        
+        let injBadge = p.injuryTimer > 0 ? `<span class="status-badge status-injured">INJ</span>` : ``;
+
         let div = document.createElement('div');
         div.className = 'bench-item' + (selectedBenchIndex === i ? ' selected' : '');
         div.innerHTML = `
-            <span>#${p.number} ${p.name}</span> 
+            <span>${injBadge}#${p.number} ${p.name}</span> 
             <div>
                 <span class="rating" style="margin-right:5px; background:${phase.color}; color:#000;">${phase.text}</span>
-                <span class="rating">OVR: ${Math.floor(p.stats.speed + p.stats.passAcc*10)}</span>
+                <span class="rating">OVR: ${ovr}</span>
             </div>`;
         
-        div.onmouseover = () => showStats(p);
+        div.onmouseover = () => showStats(p, currentlySelectedPlayer);
         div.onclick = () => {
-            selectedBenchIndex = i;
-            attemptSwap();
-            renderManageScreen();
+            selectedBenchIndex = i; attemptSwap(); renderManageScreen(); renderTacticCanvas();
         };
         benchDiv.appendChild(div);
     }
@@ -322,51 +565,540 @@ function renderManageScreen() {
         let p = team.roster[i];
         let slot = document.getElementById('slot-' + i);
         if(slot) { 
+            let coords = getPlayerTacticCoords(i, team.shape);
+            slot.style.left = `${(coords.x / 800) * 100}%`;
+            slot.style.top = `${(coords.y / 450) * 100}%`;
+
             slot.innerText = p.number;
-            slot.className = 'pitch-slot' + (selectedPitchIndex === i ? ' selected' : '');
-            
-            slot.onmouseover = () => showStats(p);
+            slot.className = 'pitch-slot' + (selectedPitchIndex === i ? ' selected' : '') + (p.injuryTimer > 0 ? ' injured' : '');
+            slot.onmouseover = () => showStats(p, currentlySelectedPlayer);
             slot.onclick = () => {
-                selectedPitchIndex = i;
-                attemptSwap();
-                renderManageScreen();
+                selectedPitchIndex = i; attemptSwap(); renderManageScreen(); renderTacticCanvas();
             };
         }
     }
+
+    let btnAction = document.getElementById('btn-manage-action');
+    if (matchState === 'PRE_GAME') {
+        btnAction.innerText = '▶ Start Match';
+    } else if (matchState === 'HALFTIME') {
+        btnAction.innerText = '▶ Start 2nd Half';
+    } else {
+        btnAction.innerText = '▶ Resume Match';
+    }
 }
 
-function showStats(p) {
+function showStats(p, compareP = null) {
     let phase = getPhaseInfo(p.phaseValue);
-    document.getElementById('player-details').innerHTML = `
-        <h3>${p.name} #${p.number}</h3>
-        <div class="detail-row" style="color:${phase.color}; font-weight:bold; text-align:center;">Form: ${phase.text}</div>
-        
-        <div class="detail-row">Speed: ${p.stats.speed.toFixed(1)}</div>
-        <div class="stat-bar-container"><div class="stat-bar" style="width: ${(p.stats.speed/4.5)*100}%"></div></div>
+    let ovr = calculatePlayerOVR(p.stats);
+    let val = calculatePlayerValue(ovr);
 
-        <div class="detail-row" style="margin-top:10px">Dribble: ${(p.stats.dribble*100).toFixed(0)}%</div>
+    let getDiffHTML = (val1, val2, formatFn) => {
+        if (!compareP || compareP === p) return '';
+        let diff = val1 - val2;
+        if (Math.abs(diff) < 0.01) return '';
+        let cClass = diff > 0 ? 'diff-pos' : 'diff-neg';
+        let str = diff > 0 ? '+' + formatFn(diff) : formatFn(diff);
+        return `<span class="${cClass}">(${str})</span>`;
+    };
+
+    let ovrDiffStr = '';
+    if (compareP && compareP !== p) {
+        let cOvr = calculatePlayerOVR(compareP.stats);
+        let d = ovr - cOvr;
+        if (d !== 0) {
+            let cClass = d > 0 ? 'diff-pos' : 'diff-neg';
+            let str = d > 0 ? `+${d}` : d;
+            ovrDiffStr = `<span class="${cClass}" style="font-size:16px;">(${str})</span>`;
+        }
+    }
+    
+    let condColor = p.condition > 60 ? '#00e676' : (p.condition > 30 ? '#FF851B' : '#ff3d3d');
+    let injuryAlert = p.injuryTimer > 0 ? `<div style="color:#ff3d3d; font-weight:bold; margin-bottom:10px;">⚠️ INJURED (${p.injuryTimer} Weeks) - Stats Halved</div>` : ``;
+
+    document.getElementById('player-details').innerHTML = `
+        <div style="font-size:24px; font-weight:bold; color:var(--accent); margin-bottom:5px;">${ovr} OVR ${ovrDiffStr}</div>
+        <h3>${p.name} #${p.number}</h3>
+        <div style="color:var(--text-secondary); margin-bottom:15px; font-size:14px;">Est. Value: €${val}M</div>
+        ${injuryAlert}
+        <div class="detail-row">Condition: ${p.condition.toFixed(0)}% ${getDiffHTML(p.condition, compareP ? compareP.condition : 0, v=>v.toFixed(0))}</div>
+        <div class="stat-bar-container"><div class="stat-bar" style="width: ${p.condition}%; background:${condColor};"></div></div>
+        
+        <div class="detail-row" style="color:${phase.color}; font-weight:bold; text-align:center; margin-top:10px;">Form: ${phase.text}</div>
+        <div class="detail-row" style="margin-top:10px">Speed: ${p.stats.speed.toFixed(1)} ${getDiffHTML(p.stats.speed, compareP ? compareP.stats.speed : 0, v=>v.toFixed(1))}</div>
+        <div class="stat-bar-container"><div class="stat-bar" style="width: ${(p.stats.speed/5.5)*100}%"></div></div>
+        <div class="detail-row" style="margin-top:10px">Dribble: ${(p.stats.dribble*100).toFixed(0)}% ${getDiffHTML(p.stats.dribble, compareP ? compareP.stats.dribble : 0, v=>(v*100).toFixed(0))}</div>
         <div class="stat-bar-container"><div class="stat-bar" style="width: ${p.stats.dribble*100}%"></div></div>
-        
-        <div class="detail-row" style="margin-top:10px">Pass Acc: ${(p.stats.passAcc*100).toFixed(0)}%</div>
+        <div class="detail-row" style="margin-top:10px">Pass Acc: ${(p.stats.passAcc*100).toFixed(0)}% ${getDiffHTML(p.stats.passAcc, compareP ? compareP.stats.passAcc : 0, v=>(v*100).toFixed(0))}</div>
         <div class="stat-bar-container"><div class="stat-bar" style="width: ${p.stats.passAcc*100}%"></div></div>
-        
-        <div class="detail-row" style="margin-top:10px">Kick Pow: ${p.stats.kickPow.toFixed(0)}</div>
-        <div class="stat-bar-container"><div class="stat-bar" style="width: ${(p.stats.kickPow/35)*100}%"></div></div>
-        
+        <div class="detail-row" style="margin-top:10px">Kick Pow: ${p.stats.kickPow.toFixed(0)} ${getDiffHTML(p.stats.kickPow, compareP ? compareP.stats.kickPow : 0, v=>v.toFixed(0))}</div>
+        <div class="stat-bar-container"><div class="stat-bar" style="width: ${(p.stats.kickPow/40)*100}%"></div></div>
         <div class="detail-row" style="margin-top:10px">Def Style: ${p.stats.defStyle}</div>
     `;
 }
 
 function attemptSwap() {
     if(selectedBenchIndex !== null && selectedPitchIndex !== null) {
-        let team = league[userTeamIndex];
-        let temp = team.roster[selectedPitchIndex];
-        team.roster[selectedPitchIndex] = team.roster[selectedBenchIndex];
-        team.roster[selectedBenchIndex] = temp;
+        let team = userTeamRef;
+        let benchPlayer = team.roster[selectedBenchIndex];
+        let pitchPlayer = team.roster[selectedPitchIndex];
         
-        selectedBenchIndex = null;
-        selectedPitchIndex = null;
+        if (benchPlayer.injuryTimer > 0) {
+            alert(`${benchPlayer.name} is currently injured and cannot play.`);
+            selectedBenchIndex = null; selectedPitchIndex = null;
+            renderManageScreen();
+            return;
+        }
+
+        if (matchState === 'PRE_GAME') {
+            team.roster[selectedPitchIndex] = benchPlayer;
+            team.roster[selectedBenchIndex] = pitchPlayer;
+        } else {
+            if (subsRemaining > 0) {
+                queueSubstitution(true, selectedPitchIndex, benchPlayer);
+                team.roster[selectedPitchIndex] = benchPlayer;
+                team.roster[selectedBenchIndex] = pitchPlayer;
+                subsRemaining--;
+            } else alert("No substitutions remaining!");
+        }
+        selectedBenchIndex = null; selectedPitchIndex = null;
     }
+}
+
+// --- TACTICS CANVAS DRAWING LOGIC ---
+const tacticCanvas = document.getElementById('tacticCanvas');
+
+document.getElementById('btn-toggle-curve').addEventListener('click', (e) => {
+    curveState = (curveState + 1) % 3;
+    if(curveState === 0) e.target.innerText = '↪️ Curve: OFF';
+    if(curveState === 1) e.target.innerText = '↪️ Curve: LEFT';
+    if(curveState === 2) { curveState = -1; e.target.innerText = '↪️ Curve: RIGHT'; }
+});
+
+function getBrushColor(type) {
+    if (type === 'runs') return '#0074D9'; 
+    if (type === 'defRuns') return '#FF4136'; 
+    if (type === 'passes') return '#FFDC00'; 
+    if (type === 'shots') return '#FF851B';
+    return '#FFFFFF';
+}
+
+document.querySelectorAll('.tactic-brush').forEach(btn => {
+    // Only standard brushes attach this logic (not toggle curve)
+    if (btn.id === 'btn-toggle-curve') return;
+
+    btn.addEventListener('click', (e) => {
+        if (e.target.id === 'btn-clear-tactics') {
+            drawnTactics = { runs: [], defRuns: [], passes: [], shots: [] };
+            if (userTeamRef) userTeamRef.tactics = drawnTactics;
+            renderTacticCanvas();
+            return;
+        }
+        document.querySelectorAll('.tactic-brush:not(#btn-toggle-curve)').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        currentBrush = btn.dataset.brush;
+    });
+});
+
+tacticCanvas.addEventListener('mousedown', (e) => {
+    let rect = tacticCanvas.getBoundingClientRect();
+    let x = (e.clientX - rect.left) / rect.width;
+    let y = (e.clientY - rect.top) / rect.height;
+
+    if (currentBrush === 'eraser') {
+        for (let category in drawnTactics) {
+            for (let i = drawnTactics[category].length - 1; i >= 0; i--) {
+                let l = drawnTactics[category][i];
+                let minX = Math.min(l.start.x, l.end.x) - 0.05;
+                let maxX = Math.max(l.start.x, l.end.x) + 0.05;
+                let minY = Math.min(l.start.y, l.end.y) - 0.05;
+                let maxY = Math.max(l.start.y, l.end.y) + 0.05;
+                
+                if (x > minX && x < maxX && y > minY && y < maxY) {
+                    drawnTactics[category].splice(i, 1);
+                    if (userTeamRef) userTeamRef.tactics = drawnTactics;
+                    renderTacticCanvas();
+                    return; 
+                }
+            }
+        }
+        return;
+    }
+
+    isDrawingTactic = true;
+    tacticStartPoint = { x, y };
+});
+
+tacticCanvas.addEventListener('mousemove', (e) => {
+    if (!isDrawingTactic || currentBrush === 'eraser') return;
+    
+    let rect = tacticCanvas.getBoundingClientRect();
+    let x = (e.clientX - rect.left) / rect.width;
+    let y = (e.clientY - rect.top) / rect.height;
+
+    let tempLine = { start: tacticStartPoint, end: { x, y } };
+
+    if (curveState !== 0) {
+        let dx = x - tacticStartPoint.x; 
+        let dy = y - tacticStartPoint.y;
+        let mx = tacticStartPoint.x + dx/2; 
+        let my = tacticStartPoint.y + dy/2;
+        let px = -dy * curveState; 
+        let py = dx * curveState;
+        tempLine.cp = { x: mx + px * 0.3, y: my + py * 0.3 };
+    }
+
+    renderTacticCanvas(tempLine);
+});
+
+tacticCanvas.addEventListener('mouseup', (e) => {
+    if (!isDrawingTactic || currentBrush === 'eraser') return;
+    isDrawingTactic = false;
+    
+    let rect = tacticCanvas.getBoundingClientRect();
+    let x = (e.clientX - rect.left) / rect.width;
+    let y = (e.clientY - rect.top) / rect.height;
+
+    let distSq = (x - tacticStartPoint.x)**2 + (y - tacticStartPoint.y)**2;
+    if (distSq > 0.005) {
+        let lineObj = { start: tacticStartPoint, end: { x, y } };
+
+        if (curveState !== 0) {
+            let dx = x - tacticStartPoint.x; 
+            let dy = y - tacticStartPoint.y;
+            let mx = tacticStartPoint.x + dx/2; 
+            let my = tacticStartPoint.y + dy/2;
+            let px = -dy * curveState; 
+            let py = dx * curveState;
+            lineObj.cp = { x: mx + px * 0.3, y: my + py * 0.3 };
+        }
+
+        drawnTactics[currentBrush].push(lineObj);
+        if (userTeamRef) userTeamRef.tactics = drawnTactics;
+    }
+    
+    renderTacticCanvas();
+});
+
+tacticCanvas.addEventListener('mouseleave', () => {
+    if (isDrawingTactic) {
+        isDrawingTactic = false;
+        renderTacticCanvas();
+    }
+});
+
+function drawArrow(ctx, lineObj, color) {
+    let fromx = lineObj.start.x * 800;
+    let fromy = lineObj.start.y * 450;
+    let tox = lineObj.end.x * 800;
+    let toy = lineObj.end.y * 450;
+    
+    let headlen = 15; 
+    let angle;
+    
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 4;
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    
+    ctx.beginPath();
+    ctx.moveTo(fromx, fromy);
+
+    if (lineObj.cp) {
+        let cpx = lineObj.cp.x * 800;
+        let cpy = lineObj.cp.y * 450;
+        ctx.quadraticCurveTo(cpx, cpy, tox, toy);
+        // Tangent angle at the end of quadratic curve
+        angle = Math.atan2(toy - cpy, tox - cpx);
+    } else {
+        ctx.lineTo(tox, toy);
+        angle = Math.atan2(toy - fromy, tox - fromx);
+    }
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.moveTo(tox, toy);
+    ctx.lineTo(tox - headlen * Math.cos(angle - Math.PI / 6), toy - headlen * Math.sin(angle - Math.PI / 6));
+    ctx.moveTo(tox, toy);
+    ctx.lineTo(tox - headlen * Math.cos(angle + Math.PI / 6), toy - headlen * Math.sin(angle + Math.PI / 6));
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(fromx, fromy, 5, 0, Math.PI * 2);
+    ctx.fill();
+}
+
+function renderTacticCanvas(tempLine = null) {
+    tacticCtx.clearRect(0, 0, 800, 450);
+    
+    if (userTeamRef && userTeamRef.tactics) {
+        drawnTactics = userTeamRef.tactics;
+    }
+
+    for (let category in drawnTactics) {
+        let color = getBrushColor(category);
+        for (let line of drawnTactics[category]) {
+            drawArrow(tacticCtx, line, color);
+        }
+    }
+
+    if (tempLine) {
+        drawArrow(tacticCtx, tempLine, getBrushColor(currentBrush));
+    }
+    
+    if (userTeamRef) {
+        for (let i = 0; i < 6; i++) {
+            let p = userTeamRef.roster[i];
+            let coords = getPlayerTacticCoords(i, userTeamRef.shape);
+            
+            tacticCtx.beginPath();
+            tacticCtx.arc(coords.x, coords.y, 14, 0, Math.PI * 2);
+            tacticCtx.fillStyle = userTeamRef.color;
+            tacticCtx.fill();
+            tacticCtx.lineWidth = 2;
+            tacticCtx.strokeStyle = '#fff';
+            tacticCtx.stroke();
+            
+            tacticCtx.fillStyle = '#fff';
+            tacticCtx.font = 'bold 14px "Barlow Condensed", sans-serif';
+            tacticCtx.textAlign = 'center';
+            tacticCtx.textBaseline = 'middle';
+            tacticCtx.fillText(p.number, coords.x, coords.y + 1);
+            
+            tacticCtx.font = '600 12px "Barlow Condensed", sans-serif';
+            tacticCtx.fillStyle = '#fff';
+            tacticCtx.shadowColor = '#000';
+            tacticCtx.shadowBlur = 4;
+            tacticCtx.fillText(p.name.split(' ').pop().substring(0, 10), coords.x, coords.y + 24);
+            tacticCtx.shadowBlur = 0; 
+        }
+    }
+}
+
+
+// --- 4. WORLD LEAGUES UI ---
+let activeWorldLeagueId = null;
+
+function renderWorldScreen() {
+    let select = document.getElementById('world-league-select');
+    if(select.children.length === 0) {
+        let domGroup = document.createElement('optgroup'); domGroup.label = "Domestic Pyramid";
+        let forGroup = document.createElement('optgroup'); forGroup.label = "Foreign Leagues";
+        worldLeagues.forEach(l => {
+            let opt = document.createElement('option');
+            opt.value = l.id; opt.innerText = l.name;
+            if (l.region === 'Domestic') domGroup.appendChild(opt);
+            else forGroup.appendChild(opt);
+        });
+        select.appendChild(domGroup); select.appendChild(forGroup);
+        activeWorldLeagueId = worldLeagues[userLeagueIndex].id;
+        select.value = activeWorldLeagueId;
+        select.addEventListener('change', (e) => {
+            activeWorldLeagueId = e.target.value; renderWorldScreen();
+        });
+    }
+
+    let league = worldLeagues.find(l => l.id === activeWorldLeagueId);
+    let activeIdx = worldLeagues.indexOf(league);
+    let tbody = document.getElementById('world-league-body');
+    tbody.innerHTML = '';
+    
+    let sorted = [...league.teams].sort((a,b) => {
+        if(b.pts !== a.pts) return b.pts - a.pts; return (b.gf - b.ga) - (a.gf - a.ga);
+    });
+
+    sorted.forEach((team, index) => {
+        let stars = getTeamStarRating(team);
+        let tr = document.createElement('tr');
+        if(team === userTeamRef) tr.className = 'user-team-row';
+        let zoneClass = getLeagueZoneClass(activeIdx, index + 1);
+        tr.innerHTML = `
+            <td><div class="pos-badge ${zoneClass}">${index + 1}</div></td>
+            <td style="text-align:left; display:flex; align-items:center; gap:8px;"><img src="${team.logo}" width="20" height="20"> ${team.name} <span style="color:#FFD700; font-size:10px; margin-left:5px;">${renderStars(stars)}</span></td>
+            <td>${team.w + team.d + team.l}</td>
+            <td>${team.w}</td><td>${team.d}</td><td>${team.l}</td>
+            <td>${team.gf - team.ga}</td><td>${team.pts}</td>
+        `;
+        tbody.appendChild(tr);
+    });
+
+    let resDiv = document.getElementById('world-league-results');
+    if (league.results.length === 0) resDiv.innerHTML = '<div style="color:#777; font-style:italic;">No matches played yet.</div>';
+    else {
+        resDiv.innerHTML = league.results.map(r => `
+            <div style="display:flex; justify-content:space-between; background:var(--bg-card); padding:8px 12px; border-radius:6px; margin-bottom:8px; font-size:13px; border:1px solid var(--border);">
+                <div style="flex:1; display:flex; align-items:center; gap:5px;"><img src="${r.t1.logo}" width="14" height="14"> <span>${r.t1.name}</span></div>
+                <div style="font-weight:bold; background:#000; padding:2px 8px; border-radius:4px; letter-spacing:1px;">${r.s1} - ${r.s2}</div>
+                <div style="flex:1; display:flex; align-items:center; justify-content:flex-end; gap:5px;"><span>${r.t2.name}</span> <img src="${r.t2.logo}" width="14" height="14"></div>
+            </div>`).join('');
+    }
+}
+
+// --- 5. TRANSFER MARKET UI ---
+function renderMarketScreen() {
+    let listingsDiv = document.getElementById('market-listings');
+    listingsDiv.innerHTML = '';
+    
+    if (transferList.length === 0) listingsDiv.innerHTML = '<div style="color:#777; grid-column: 1 / -1;">No players available. Play a match to refresh the market.</div>';
+
+    transferList.forEach((item, index) => {
+        let card = document.createElement('div');
+        card.className = 'market-card' + (selectedMarketIndex === index ? ' selected' : '');
+        card.innerHTML = `
+            <div class="market-card-header">
+                <span class="market-card-name">${item.player.name}</span>
+                <span class="market-card-ovr">${item.ovr} OVR</span>
+            </div>
+            <div class="market-card-club">
+                <img src="${item.sourceTeam.logo}" width="16" height="16"> ${item.sourceTeam.name} (${item.leagueName})
+            </div>
+            <div class="market-card-price">€ ${item.price.toFixed(1)}M</div>
+        `;
+        card.onclick = () => { selectedMarketIndex = index; selectedSellIndex = null; renderMarketScreen(); };
+        listingsDiv.appendChild(card);
+    });
+
+    let actionPanel = document.getElementById('market-action-panel');
+    if (selectedMarketIndex !== null && transferList[selectedMarketIndex]) {
+        actionPanel.style.opacity = '1';
+        actionPanel.style.pointerEvents = 'auto';
+        let item = transferList[selectedMarketIndex];
+        let pStats = item.player.stats;
+        
+        document.getElementById('market-target-details').innerHTML = `
+            <div style="font-size:18px; font-weight:bold; margin-bottom:5px;">${item.player.name}</div>
+            <div style="color:var(--accent); font-weight:bold; margin-bottom:10px;">${item.ovr} OVR</div>
+            <div style="font-size:12px; color:#aaa; display:grid; grid-template-columns:1fr 1fr; gap:5px;">
+                <span>SPD: ${pStats.speed.toFixed(1)}</span>
+                <span>KCK: ${pStats.kickPow.toFixed(0)}</span>
+                <span>PAS: ${(pStats.passAcc*100).toFixed(0)}%</span>
+                <span>DRB: ${(pStats.dribble*100).toFixed(0)}%</span>
+            </div>
+        `;
+
+        let rosterList = document.getElementById('market-roster-list');
+        rosterList.innerHTML = '';
+        let team = userTeamRef; 
+        
+        for(let i=1; i<team.roster.length; i++) { 
+            let p = team.roster[i];
+            let pOvr = calculatePlayerOVR(p.stats);
+            let pVal = (parseFloat(calculatePlayerValue(pOvr)) * 0.75).toFixed(1);
+            
+            let div = document.createElement('div');
+            div.className = 'bench-item' + (selectedSellIndex === i ? ' selected' : '');
+            div.innerHTML = `<span>${p.name} <span style="color:#777; font-size:11px;">(${pOvr} OVR)</span></span> <span style="color:var(--accent);">+€${pVal}M</span>`;
+            div.onclick = () => { selectedSellIndex = i; renderMarketScreen(); };
+            rosterList.appendChild(div);
+        }
+
+        if (selectedSellIndex !== null) {
+            let p = team.roster[selectedSellIndex];
+            let pOvr = calculatePlayerOVR(p.stats);
+            let pVal = parseFloat(calculatePlayerValue(pOvr)) * 0.75;
+            let net = item.price - pVal;
+            
+            document.getElementById('market-cost').innerText = `€ ${item.price.toFixed(1)}M`;
+            document.getElementById('market-revenue').innerText = `+ € ${pVal.toFixed(1)}M`;
+            document.getElementById('market-net').innerText = `€ ${Math.abs(net).toFixed(1)}M`;
+            
+            let btn = document.getElementById('btn-confirm-transfer');
+            if (userBudget >= net) {
+                btn.disabled = false;
+                document.getElementById('market-net').style.color = net <= 0 ? '#00e676' : '#fff';
+                if(net < 0) document.getElementById('market-net').innerText = `+ € ${Math.abs(net).toFixed(1)}M`;
+            } else {
+                btn.disabled = true;
+                document.getElementById('market-net').style.color = '#ff3d3d';
+            }
+            
+            btn.onclick = () => {
+                let outPlayer = team.roster[selectedSellIndex];
+                if (executeTransfer(team, selectedSellIndex, item)) {
+                    generateTransferNews(userTeamRef, item.player, outPlayer);
+                    selectedMarketIndex = null; selectedSellIndex = null;
+                    renderTopNav(); renderMarketScreen(); 
+                }
+            }
+        } else {
+            document.getElementById('market-cost').innerText = `-`;
+            document.getElementById('market-revenue').innerText = `-`;
+            document.getElementById('market-net').innerText = `€ 0.0M`;
+            document.getElementById('market-net').style.color = 'white';
+            document.getElementById('btn-confirm-transfer').disabled = true;
+        }
+    } else {
+        actionPanel.style.opacity = '0';
+        actionPanel.style.pointerEvents = 'none';
+    }
+}
+
+// --- 6. MATCH ENGINE INTEGRATION ---
+document.getElementById('btn-manage-action').addEventListener('click', () => {
+    topNav.classList.add('hidden');
+    
+    if (matchState === 'PRE_GAME') {
+        for (let i = 0; i < 6; i++) {
+            if (userTeamRef.roster[i].injuryTimer > 0) {
+                alert(`Cannot start match: ${userTeamRef.roster[i].name} is injured. Please substitute them out.`);
+                topNav.classList.remove('hidden');
+                return;
+            }
+        }
+
+        switchScreen('screen-match');
+        showMatchIntro(() => {
+            let myLeague = worldLeagues[userLeagueIndex].teams;
+            let aiTeam = myLeague[currentOpponentIndex];
+            initMatch(userTeamRef, aiTeam, {
+                onUpdateUI: updateMatchStatsHUD,
+                onHalftime: handleHalftime,
+                onMatchEnd: processMatchEnd
+            });
+        });
+        matchState = 'MID_GAME';
+    } 
+    else if (matchState === 'HALFTIME') {
+        switchScreen('screen-match');
+        resumeFromHalftime();
+        matchState = 'MID_GAME';
+    } 
+    else if (matchState === 'MID_GAME') {
+        switchScreen('screen-match');
+        resumeMatch();
+    }
+});
+
+document.getElementById('btn-pause-match').addEventListener('click', () => {
+    pauseMatch();
+    switchScreen('screen-manage');
+});
+
+function handleHalftime() {
+    matchState = 'HALFTIME';
+    switchScreen('screen-manage');
+}
+
+function showMatchIntro(callback) {
+    let myLeague = worldLeagues[userLeagueIndex].teams;
+    let aiTeam = myLeague[currentOpponentIndex];
+    let intro = document.getElementById('match-intro');
+    
+    document.getElementById('intro-home-name').textContent = userTeamRef.name.toUpperCase();
+    document.getElementById('intro-away-name').textContent = aiTeam.name.toUpperCase();
+    document.getElementById('intro-home-logo').src = userTeamRef.logo;
+    document.getElementById('intro-away-logo').src = aiTeam.logo;
+    
+    intro.style.display = 'flex';
+    intro.classList.remove('fade-out');
+    
+    setTimeout(() => {
+        intro.classList.add('fade-out');
+        setTimeout(() => {
+            intro.style.display = 'none'; intro.classList.remove('fade-out'); callback();
+        }, 700);
+    }, 1600);
 }
 
 function generatePlayerStatHTML(p) {
@@ -381,676 +1113,212 @@ function generatePlayerStatHTML(p) {
                 <span class="rating" style="background-color: ${colorClass}; color: ${r >= 8 || r <= 4 ? '#fff' : '#000'}">${r.toFixed(1)}</span>
             </div>
             <div class="player-stat-row"><span>Role: ${p.role}</span> <span style="color:${getPhaseInfo(p.phaseValue).color}">${getPhaseInfo(p.phaseValue).text}</span></div>
-            <div class="player-stat-row"><span>Passes: ${p.matchStats.passes}</span> <span>Shots: ${p.matchStats.shots}</span></div>
-            <div class="player-stat-row"><span>Tackles: ${p.matchStats.tackles}</span> <span>Lost: ${p.matchStats.lostBalls}</span></div>
+            <div class="player-stat-row"><span>Goals: ${p.matchStats.goals}</span> <span>Assists: ${p.matchStats.assists}</span></div>
+            <div class="player-stat-row"><span>Tackles: ${p.matchStats.tackles}</span> <span>Passes: ${p.matchStats.passes}</span></div>
         </div>
     `;
 }
 
-function updateUI() {
-    uiUpdateTimer++;
-    if (uiUpdateTimer % 30 !== 0) return; 
-
-    if (league.length === 0) return; 
-
-    let tLeft = league[userTeamIndex];
+function updateMatchStatsHUD(teamLeftPlayers, teamRightPlayers) {
+    let tLeftInfo = userTeamRef;
     let leftHTML = `
-        <div class="flex-header" style="color:${tLeft.color}">
-            <img src="${tLeft.logo}" class="club-logo" width="30" height="30">
-            <h2 style="margin:0;">${tLeft.name}</h2>
+        <div class="flex-header" style="color:${tLeftInfo.color}">
+            <img src="${tLeftInfo.logo}" class="club-logo" width="30" height="30">
+            <h2 style="margin:0;">${tLeftInfo.name}</h2>
         </div>`;
-    for(let p of teamLeft) leftHTML += generatePlayerStatHTML(p);
+    for(let p of teamLeftPlayers) leftHTML += generatePlayerStatHTML(p);
     document.getElementById('left-stats').innerHTML = leftHTML;
 
-    let tRight = league[currentOpponentIndex];
+    let tRightInfo = worldLeagues[userLeagueIndex].teams[currentOpponentIndex];
     let rightHTML = `
-        <div class="flex-header" style="color:${tRight.color}">
-            <img src="${tRight.logo}" class="club-logo" width="30" height="30">
-            <h2 style="margin:0;">${tRight.name}</h2>
+        <div class="flex-header" style="color:${tRightInfo.color}">
+            <img src="${tRightInfo.logo}" class="club-logo" width="30" height="30">
+            <h2 style="margin:0;">${tRightInfo.name}</h2>
         </div>`;
-    for(let p of teamRight) rightHTML += generatePlayerStatHTML(p);
+    for(let p of teamRightPlayers) rightHTML += generatePlayerStatHTML(p);
     document.getElementById('right-stats').innerHTML = rightHTML;
 }
 
+function processMatchEnd(scoreLeft, scoreRight, matchPlayers) {
+    matchState = 'PRE_GAME';
+    subsRemaining = 3;
 
-// --- 6. MATCH ENGINE BOOTSTRAP ---
+    let myLeague = worldLeagues[userLeagueIndex].teams;
+    let aiTeam = myLeague[currentOpponentIndex];
 
-btnPlayMatch.addEventListener('click', () => {
-    screenManage.classList.remove('active');
-    screenMatch.classList.add('active');
-    initMatch();
-});
+    let mvp = matchPlayers.reduce((best, p) => p.matchStats.rating > best.matchStats.rating ? p : best, matchPlayers[0]);
+    let isUserMVP = userTeamRef.roster.some(r => r.name === mvp.name);
+    let mvpTeam = isUserMVP ? userTeamRef : aiTeam;
 
-function initMatch() {
-    let uTeam = league[userTeamIndex];
-    let aiTeam = league[currentOpponentIndex];
+    let userInjuriesThisMatch = [];
 
-    teamLeft = []; teamRight = [];
-    teamLeftOutfield = []; teamRightOutfield = [];
-    
-    let lgkData = uTeam.roster[0];
-    let lgk = new Player(40, height/2, uTeam.color, true, lgkData.number, lgkData.name, lgkData.stats, lgkData.phaseValue);
-    teamLeft.push(lgk);
-    
-    for(let i=1; i<6; i++) { 
-        let data = uTeam.roster[i];
-        if (data) {
-            let p = new Player(width/4, height * (i*0.16), uTeam.color, false, data.number, data.name, data.stats, data.phaseValue);
-            teamLeftOutfield.push(p);
-            teamLeft.push(p);
-        }
-    }
-
-    let rgkData = aiTeam.roster[0];
-    let rgk = new Player(width-40, height/2, aiTeam.color, true, rgkData.number, rgkData.name, rgkData.stats, rgkData.phaseValue);
-    teamRight.push(rgk);
-    
-    for(let i=1; i<6; i++) {
-        let data = aiTeam.roster[i];
-        if (data) {
-            let p = new Player((width/4)*3, height * (i*0.16), aiTeam.color, false, data.number, data.name, data.stats, data.phaseValue);
-            teamRightOutfield.push(p);
-            teamRight.push(p);
-        }
-    }
-
-    allOutfieldPlayers = [...teamLeftOutfield, ...teamRightOutfield];
-    allPlayers = [...teamLeft, ...teamRight];
-
-    teamLeftOutfield.shape = uTeam.shape;
-    teamRightOutfield.shape = aiTeam.shape;
-
-    assignRoles(teamLeftOutfield);
-    assignRoles(teamRightOutfield);
-
-    scoreLeft = 0; 
-    scoreRight = 0;
-    matchFrames = 0;
-    
-    resetField(Math.random() > 0.5 ? teamLeft : teamRight); 
-    updateUI(); 
-
-    isMatchActive = true;
-    requestAnimationFrame(gameLoop);
-}
-
-function endMatch() {
-    isMatchActive = false; 
-    
-    for (let p of allPlayers) {
+    for (let p of matchPlayers) {
         let ratingDiff = p.matchStats.rating - 6.0;
         p.phaseValue = Math.max(0, Math.min(100, p.phaseValue + ratingDiff * 5));
+        let rosterObj = userTeamRef.roster.find(r => r.name === p.name) || aiTeam.roster.find(r => r.name === p.name);
         
-        let team = teamLeft.includes(p) ? league[userTeamIndex] : league[currentOpponentIndex];
-        let rosterObj = team.roster.find(r => r.name === p.name);
-        if(rosterObj) rosterObj.phaseValue = p.phaseValue;
+        if (rosterObj) {
+            rosterObj.phaseValue = p.phaseValue;
+            rosterObj.seasonStats.goals += p.matchStats.goals;
+            rosterObj.seasonStats.assists += p.matchStats.assists;
+            rosterObj.seasonStats.tackles += p.matchStats.tackles;
+
+            if (p.injuryTimer > 0 && rosterObj.injuryTimer === 0) {
+                rosterObj.injuryTimer = p.injuryTimer;
+                if (userTeamRef.roster.includes(rosterObj)) {
+                    userInjuriesThisMatch.push(rosterObj);
+                }
+            }
+        }
     }
-    
-    let uTeam = league[userTeamIndex];
-    let aiTeam = league[currentOpponentIndex];
-    
-    uTeam.gf += scoreLeft; uTeam.ga += scoreRight;
+
+    userTeamRef.gf += scoreLeft; userTeamRef.ga += scoreRight;
     aiTeam.gf += scoreRight; aiTeam.ga += scoreLeft;
 
-    if(scoreLeft > scoreRight) { uTeam.pts += 3; uTeam.w++; aiTeam.l++; }
-    else if(scoreRight > scoreLeft) { aiTeam.pts += 3; aiTeam.w++; uTeam.l++; }
-    else { uTeam.pts++; uTeam.d++; aiTeam.pts++; aiTeam.d++; }
+    let matchOutcome = 'D';
+    if (scoreLeft > scoreRight)      { userTeamRef.pts += 3; userTeamRef.w++; aiTeam.l++; matchOutcome = 'W'; }
+    else if (scoreRight > scoreLeft) { aiTeam.pts += 3; aiTeam.w++; userTeamRef.l++; matchOutcome = 'L'; }
+    else                             { userTeamRef.pts++; userTeamRef.d++; aiTeam.pts++; aiTeam.d++; }
 
-    let others = league.filter(t => t !== uTeam && t !== aiTeam);
-    for(let i=0; i<others.length; i+=2) {
-        if(i+1 >= others.length) break;
-        let t1 = others[i]; let t2 = others[i+1];
-        
-        let s1 = Math.floor(Math.random() * 4);
-        let s2 = Math.floor(Math.random() * 4);
-        t1.gf += s1; t1.ga += s2;
-        t2.gf += s2; t2.ga += s1;
-        
-        if(s1 > s2) { t1.pts += 3; t1.w++; t2.l++; }
-        else if(s2 > s1) { t2.pts += 3; t2.w++; t1.l++; }
-        else { t1.pts++; t1.d++; t2.pts++; t2.d++; }
-    }
+    // Update 5-game form array
+    userTeamRef.form.push(matchOutcome);
+    if (userTeamRef.form.length > 5) userTeamRef.form.shift();
 
-    matchweek++;
-    currentOpponentIndex = (currentOpponentIndex + 1) % league.length;
-    if(currentOpponentIndex === userTeamIndex) currentOpponentIndex++; 
-
-    screenMatch.classList.remove('active');
-    screenTable.classList.add('active');
-    renderTable();
-}
-
-
-// --- 7. MATCH ENGINE LOGIC ---
-
-function drawField() {
-    ctx.fillStyle = '#2E8B57';
-    ctx.fillRect(0, 0, width, height);
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
-    ctx.lineWidth = 3;
+    lastMatchRevenue = awardMatchMoney(matchOutcome);
+    worldLeagues[userLeagueIndex].results = [{ t1: userTeamRef, s1: scoreLeft, t2: aiTeam, s2: scoreRight }];
     
-    ctx.beginPath(); ctx.moveTo(width / 2, 0); ctx.lineTo(width / 2, height); ctx.stroke();
-    ctx.beginPath(); ctx.arc(width / 2, height / 2, 80, 0, Math.PI * 2); ctx.stroke();
-    ctx.beginPath(); ctx.arc(width / 2, height / 2, 4, 0, Math.PI * 2);
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.4)'; ctx.fill(); ctx.closePath();
-
-    ctx.strokeRect(0, height / 2 - 150, 150, 300);
-    ctx.strokeRect(width - 150, height / 2 - 150, 150, 300);
-
-    ctx.fillStyle = 'rgba(200, 200, 200, 0.5)';
-    ctx.fillRect(0, goalY - goalHalfWidth, 20, goalHalfWidth * 2);
-    ctx.fillRect(width - 20, goalY - goalHalfWidth, 20, goalHalfWidth * 2);
+    simulateWorldMatchweek(userTeamRef, aiTeam, userLeagueIndex);
+    let recoveredUserPlayers = advanceWorldConditionAndInjuries(userTeamRef);
     
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.font = 'bold 36px Arial';
-    ctx.fillText(`${scoreLeft} - ${scoreRight}`, width / 2 - 40, 50);
-}
-
-function applySoftPlayerCollisions() {
-    for (let i = 0; i < allPlayers.length; i++) {
-        for (let j = i + 1; j < allPlayers.length; j++) {
-            let p1 = allPlayers[i]; let p2 = allPlayers[j];
-            
-            if (owner && owner.iFrames > 0 && (p1 === owner || p2 === owner)) continue;
-
-            let dist = Vector.dist(p1.pos, p2.pos);
-            let minDist = p1.radius + p2.radius + 12; 
-
-            if (dist < minDist && dist > 0) {
-                let repelStrength = (minDist - dist) * 0.08; 
-                let repelDir = Vector.sub(p1.pos, p2.pos).normalize().mult(repelStrength);
-                p1.applyForce(repelDir);
-                p2.applyForce(repelDir.copy().mult(-1));
-            }
-        }
-    }
-}
-
-function handleBallPhysicalOverlap(player) {
-    let dist = Vector.dist(player.pos, ball.pos);
-    let minDist = player.radius + ball.radius;
+    refreshMarket(worldLeagues, userTeamRef);
+    selectedMarketIndex = null;
     
-    if (dist < minDist) {
-        if (player.isGK && ball.isShot) {
-            ball.isShot = false; ball.spin = 0; ball.vel.mult(-0.3);
-            player.matchStats.rating = Math.min(10.0, player.matchStats.rating + 0.5); 
-            player.triggerUIEvent('rating-up');
-            pm.emit(ball.pos.x, ball.pos.y, '#FFFFFF', 5, 3, 10, 20, 'sparks');
-        }
+    let aiTransfer = simulateAITransfer(worldLeagues, userTeamRef);
+    if (aiTransfer) generateAITransferNews(aiTransfer.player, aiTransfer.from, aiTransfer.to);
 
-        let overlap = minDist - dist;
-        if (dist === 0) { player.pos.x += 1; dist = 1; }
-        let pushDir = Vector.sub(ball.pos, player.pos).normalize();
-        ball.pos.add(pushDir.copy().mult(overlap));
+    recoveredUserPlayers.forEach(p => generateRecoveryNews(p, userTeamRef));
+    userInjuriesThisMatch.forEach(p => generateInjuryNews(p, userTeamRef, p.injuryTimer));
+
+    let localLeagueResults = worldLeagues[userLeagueIndex].results.slice(1);
+    if (localLeagueResults.length > 0) {
+        let biggestWin = localLeagueResults.reduce((max, r) => Math.abs(r.s1 - r.s2) > Math.abs(max.s1 - max.s2) ? r : max, localLeagueResults[0]);
+        generateOtherClubResultNews(biggestWin);
+        
+        let potwTeam = biggestWin.s1 >= biggestWin.s2 ? biggestWin.t1 : biggestWin.t2;
+        let potwPlayer = potwTeam.roster[Math.floor(Math.random() * 5) + 1]; 
+        generatePOTWNews(potwPlayer, potwTeam);
     }
+
+    generateMatchMVPNews(mvp, mvpTeam, isUserMVP);
+    generateMatchNews(userTeamRef, aiTeam, scoreLeft, scoreRight);
+
+    showResultsScreen(userTeamRef, scoreLeft, aiTeam, scoreRight, localLeagueResults);
 }
 
-function getStickyDiver(teamOutfield, currentDiver) {
-    if (!currentDiver || !teamOutfield.includes(currentDiver)) {
-        return teamOutfield.reduce((a,b) => Vector.dist(a.pos, ball.pos) < Vector.dist(b.pos, ball.pos) ? a : b);
-    }
-    let currentDist = Vector.dist(currentDiver.pos, ball.pos);
-    let best = currentDiver;
-    for (let p of teamOutfield) {
-        let d = Vector.dist(p.pos, ball.pos);
-        if (d < currentDist - 40) { best = p; currentDist = d; }
-    }
-    return best;
+function resultRowHTML(t1, s1, t2, s2, isUser) {
+    let outcome = s1 > s2 ? 'W' : s1 < s2 ? 'L' : 'D';
+    let outcomeClass = outcome === 'W' ? 'outcome-w' : outcome === 'L' ? 'outcome-l' : 'outcome-d';
+    return `
+        <div class="result-row ${isUser ? 'user-result' : ''}">
+            <div class="result-team">
+                <img src="${t1.logo}" width="22" height="22">
+                <span>${t1.name}</span>
+                ${isUser ? `<span class="result-outcome ${outcomeClass}">${outcome}</span>` : ''}
+            </div>
+            <div class="result-score">${s1} – ${s2}</div>
+            <div class="result-team right">
+                <span>${t2.name}</span>
+                <img src="${t2.logo}" width="22" height="22">
+            </div>
+        </div>`;
 }
 
-function updateGameLogic() {
-    matchFrames++;
-    if (matchFrames >= MAX_MATCH_FRAMES) { endMatch(); return; }
+function showResultsScreen(uTeam, uScore, aiTeam, aiScore, localLeagueResults) {
+    document.getElementById('results-user-match').innerHTML = resultRowHTML(uTeam, uScore, aiTeam, aiScore, true);
+    document.getElementById('results-other-matches').innerHTML = localLeagueResults.map(r => resultRowHTML(r.t1, r.s1, r.t2, r.s2, false)).join('');
 
-    if (contestCooldown > 0) contestCooldown--;
-    if (passLockout > 0) passLockout--;
-    if (passCooldown > 0) passCooldown--;
-    if (shotGracePeriod > 0) shotGracePeriod--;
+    let tempRev = document.getElementById('temp-match-revenue');
+    if (tempRev) tempRev.remove();
 
-    let previousOwner = owner;
+    let revDiv = document.createElement('div');
+    revDiv.id = 'temp-match-revenue';
+    revDiv.style.cssText = 'text-align:center; color:var(--accent); font-weight:bold; font-size:18px; margin-bottom:15px;';
+    revDiv.innerText = `Matchday Revenue: + €${lastMatchRevenue.toFixed(1)}M`;
+    document.getElementById('results-user-match').appendChild(revDiv);
 
-    if (passLockout === 0) {
-        let candidates = [];
-        for (let p of allPlayers) {
-            if (shotGracePeriod > 0 && !p.isGK) continue;
-            if (owner && owner.iFrames > 0 && p !== owner) continue;
+    switchScreen('screen-results');
+}
 
-            if (Vector.dist(p.pos, ball.pos) <= p.aoc) candidates.push(p);
-        }
+// --- SEASON PROGRESSION & END OF SEASON LOGIC ---
+document.getElementById('btn-results-continue').addEventListener('click', () => {
+    let tempRev = document.getElementById('temp-match-revenue');
+    if(tempRev) tempRev.remove();
 
-        if (candidates.length > 0) {
-            if (!owner) {
-                owner = candidates[Math.floor(Math.random() * candidates.length)];
-                contestCooldown = 40;
-            } else {
-                let opponentsHere = candidates.filter(c => teamLeft.includes(owner) ? teamRight.includes(c) : teamLeft.includes(c));
-                if (opponentsHere.length > 0) {
-                    if (contestCooldown === 0) {
-                        owner = opponentsHere[Math.floor(Math.random() * opponentsHere.length)];
-                        contestCooldown = 40;
-                        pm.emit(owner.pos.x, owner.pos.y + 10, '#AAAAAA', 2, 2, 8, 15, 'normal');
-                    }
-                } else if (!candidates.includes(owner)) {
-                    owner = candidates[0]; 
-                }
-            }
-        } else {
-            if (owner && Vector.dist(owner.pos, ball.pos) > owner.aoc * 1.5) owner = null; 
-        }
-    }
-
-    // STATS
-    if (owner && owner !== previousOwner) {
-        if (lastTouch && teamLeft.includes(lastTouch) !== teamLeft.includes(owner)) {
-            owner.matchStats.tackles++;
-            owner.matchStats.rating = Math.min(10.0, owner.matchStats.rating + 0.3);
-            owner.triggerUIEvent('rating-up');
-            
-            if (!ball.isShot) {
-                lastTouch.matchStats.lostBalls++;
-                lastTouch.matchStats.rating = Math.max(0.0, lastTouch.matchStats.rating - 0.2);
-                lastTouch.triggerUIEvent('rating-down');
-            }
-        }
-        lastTouch = owner;
-    }
-
-    if (owner !== previousOwner) {
-        passFrustration = 0;
-        if (owner) { ball.isShot = false; ball.spin = 0; shotGracePeriod = 0; } 
-        else { if (previousOwner) previousOwner.isJuking = false; }
-    }
-
-    let closestOpponent = null;
-    let closestOppDist = Infinity;
-    let executedAction = false;
-
-    // 2. Evaluate Actions
-    if (owner && !owner.isGK) {
-        let isLeft = teamLeft.includes(owner);
-        let myTeamOutfield = isLeft ? teamLeftOutfield : teamRightOutfield;
-        let opponentsOutfield = isLeft ? teamRightOutfield : teamLeftOutfield;
-        let targetGoal = isLeft ? rightGoalPos : leftGoalPos;
-        
-        for (let opp of opponentsOutfield) {
-            let d = Vector.dist(owner.pos, opp.pos);
-            if (d < closestOppDist) { closestOppDist = d; closestOpponent = opp; }
-        }
-
-        let directLineToGoal = Vector.sub(targetGoal, owner.pos).normalize();
-        let clearRunway = true;
-        for (let opp of opponentsOutfield) {
-            let toOpp = Vector.sub(opp.pos, owner.pos);
-            let proj = toOpp.dot(directLineToGoal);
-            if (proj > 0 && proj < 350) { 
-                let closestPoint = Vector.add(owner.pos, directLineToGoal.copy().mult(proj));
-                if (Vector.dist(opp.pos, closestPoint) < opp.aoc + 30) {
-                    clearRunway = false; break;
-                }
-            }
-        }
-
-        let isSelfish = clearRunway && (owner.effStats.confidence * owner.effStats.speed > 2.0);
-        let maxShootDist = 300 + (owner.effStats.kickPow * 6) * owner.effStats.confidence; 
-        let distToGoal = Vector.dist(owner.pos, targetGoal);
-        
-        // --- SHOOTING ---
-        if (distToGoal < maxShootDist && passCooldown === 0 && owner.isShielding === false) {
-            let chosenSpin = (Math.random() * 2 - 1) * 0.5 * owner.effStats.kickAcc; 
-            let driftCompensation = new Vector(-directLineToGoal.y, directLineToGoal.x).mult(chosenSpin * distToGoal * 0.15);
-            let aimTarget = Vector.sub(targetGoal, driftCompensation);
-            aimTarget.y = Math.max(goalY - 200, Math.min(goalY + 200, aimTarget.y)); 
-            
-            let shootDir = Vector.sub(aimTarget, owner.pos).normalize();
-            let laneOpen = true;
-
-            for (let opp of opponentsOutfield) {
-                let toOpp = Vector.sub(opp.pos, owner.pos);
-                let projection = toOpp.dot(shootDir);
-                if (projection > 0 && projection < distToGoal) {
-                    let closestPoint = Vector.add(owner.pos, shootDir.copy().mult(projection));
-                    if (Vector.dist(opp.pos, closestPoint) < opp.aoc + 15) {
-                        laneOpen = false; break;
-                    }
-                }
-            }
-
-            if (laneOpen) {
-                let errorAngle = (Math.random() - 0.5) * (1 - owner.effStats.kickAcc) * 0.6; 
-                shootDir.rotate(errorAngle);
-
-                ball.spin = chosenSpin;
-                ball.isShot = true;
-
-                let shotSpeed = Math.min(owner.effStats.kickPow, (distToGoal * 0.02) + 14);
-                ball.vel = shootDir.mult(shotSpeed);
-                
-                owner.matchStats.shots++;
-                owner.matchStats.rating = Math.min(10.0, owner.matchStats.rating + 0.3);
-                owner.triggerUIEvent('rating-up');
-
-                pm.emit(owner.pos.x, owner.pos.y, '#FFD700', 8, 4, 15, 30, 'sparks');
-                screenShake = 6;
-
-                owner.isJuking = false; owner = null;
-                shotGracePeriod = 25; passLockout = 8; passCooldown = 90;
-                executedAction = true;
-            }
-        }
-
-        // --- IMPROVED SMART PASSING LOGIC ---
-        if (!executedAction && passCooldown === 0 && (!isSelfish || owner.isShielding)) {
-            let availableTeammates = myTeamOutfield.filter(tm => tm !== owner);
-            
-            // Score teammates: Prefer forward passes over backward ones, while avoiding ridiculously long switches
-            availableTeammates.sort((a, b) => {
-                let scoreA = Vector.dist(a.pos, targetGoal) + Vector.dist(a.pos, owner.pos) * 0.5;
-                let scoreB = Vector.dist(b.pos, targetGoal) + Vector.dist(b.pos, owner.pos) * 0.5;
-                return (scoreA - scoreB) + (Math.random() * 100 - 50); // Small random factor so it's not strictly deterministic
-            });
-
-            for (let tm of availableTeammates) {
-                let passVector = Vector.sub(tm.pos, ball.pos);
-                let passDist = passVector.mag();
-                let passDir = passVector.copy().normalize();
-                let laneOpen = true;
-
-                for (let opp of opponentsOutfield) {
-                    let toOpp = Vector.sub(opp.pos, ball.pos);
-                    let projection = toOpp.dot(passDir);
-                    if (projection > 0 && projection < passDist) {
-                        let closestPoint = Vector.add(ball.pos, passDir.copy().mult(projection));
-                        // WIDENED SAFE ZONE: Defenders must be > 45 pixels away from the passing line
-                        if (Vector.dist(opp.pos, closestPoint) < opp.aoc + 45) {
-                            laneOpen = false; break;
-                        }
-                    }
-                }
-
-                if (laneOpen && passDist > 80) { // Reduced min pass dist slightly
-                    // REDUCED INACCURACY
-                    let errorAngle = (Math.random() - 0.5) * (1 - owner.effStats.passAcc) * 0.2; 
-                    passDir.rotate(errorAngle);
-                    
-                    // INCREASED BASE SPEED to ensure ball doesn't die in transit
-                    let requiredSpeed = (passDist * 0.022) + 2.5; 
-                    ball.vel = passDir.mult(Math.min(requiredSpeed, owner.effStats.passPow));
-                    
-                    owner.matchStats.passes++;
-                    owner.matchStats.rating = Math.min(10.0, owner.matchStats.rating + 0.1);
-                    owner.triggerUIEvent('rating-up');
-
-                    pm.emit(owner.pos.x, owner.pos.y, '#FFFFFF', 4, 2, 8, 20, 'normal');
-
-                    owner.isJuking = false; owner = null;
-                    passLockout = 8; passCooldown = 90; 
-                    executedAction = true; passFrustration = 0;
-                    break;
-                }
-            }
-
-            if (!executedAction) {
-                passFrustration++;
-                if (passFrustration > 45 && closestOppDist < 140) { 
-                    for (let tm of availableTeammates) {
-                        let marker = opponentsOutfield.reduce((a,b) => Vector.dist(tm.pos, a.pos) < Vector.dist(tm.pos, b.pos) ? a : b);
-                        let aheadTarget;
-                        if (tm.vel.mag() > 1.5) {
-                            aheadTarget = Vector.add(tm.pos, tm.vel.copy().normalize().mult(120));
-                        } else {
-                            let escapeDir = Vector.sub(tm.pos, marker.pos).normalize();
-                            if (escapeDir.mag() === 0) escapeDir = new Vector(1, 0); 
-                            aheadTarget = Vector.add(tm.pos, escapeDir.mult(140));
-                        }
-
-                        aheadTarget.x = Math.max(50, Math.min(width - 50, aheadTarget.x));
-                        aheadTarget.y = Math.max(50, Math.min(height - 50, aheadTarget.y));
-
-                        // Safely check if the target is significantly far from the marker
-                        if (Vector.dist(tm.pos, aheadTarget) < Vector.dist(marker.pos, aheadTarget) - 30) {
-                            let passVector = Vector.sub(aheadTarget, ball.pos);
-                            let passDist = passVector.mag();
-                            let passDir = passVector.copy().normalize();
-                            let laneOpen = true;
-
-                            for (let opp of opponentsOutfield) {
-                                let toOpp = Vector.sub(opp.pos, ball.pos);
-                                let projection = toOpp.dot(passDir);
-                                if (projection > 0 && projection < passDist) {
-                                    let closestPoint = Vector.add(ball.pos, passDir.copy().mult(projection));
-                                    if (Vector.dist(opp.pos, closestPoint) < opp.aoc + 40) {
-                                        laneOpen = false; break;
-                                    }
-                                }
-                            }
-
-                            if (laneOpen && passDist > 80) {
-                                let errorAngle = (Math.random() - 0.5) * (1 - owner.effStats.passAcc) * 0.2; 
-                                passDir.rotate(errorAngle);
-
-                                let requiredSpeed = (passDist * 0.022) + 2.5; 
-                                ball.vel = passDir.mult(Math.min(requiredSpeed, owner.effStats.passPow));
-                                
-                                owner.matchStats.passes++;
-                                owner.matchStats.rating = Math.min(10.0, owner.matchStats.rating + 0.1);
-                                owner.triggerUIEvent('rating-up');
-                                
-                                pm.emit(owner.pos.x, owner.pos.y, '#FFFFFF', 4, 2, 8, 20, 'normal');
-
-                                owner.isJuking = false; owner = null;
-                                passLockout = 8; passCooldown = 90; 
-                                executedAction = true; passFrustration = 0;
-                                break;
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    teamLeft[0].applyForce(teamLeft[0].defendGoal(ball, leftGoalPos));
-    teamLeft[0].lookTarget = ball.pos;
-    teamRight[0].applyForce(teamRight[0].defendGoal(ball, rightGoalPos));
-    teamRight[0].lookTarget = ball.pos;
-
-    if (owner && !owner.isGK) {
-        let isLeft = teamLeft.includes(owner);
-        let myTeamOutfield = isLeft ? teamLeftOutfield : teamRightOutfield;
-        let opponentsOutfield = isLeft ? teamRightOutfield : teamLeftOutfield;
-        let targetGoal = isLeft ? rightGoalPos : leftGoalPos;
-        let attackDir = isLeft ? 1 : -1;
-
-        let isDragging = closestOppDist < 90 || owner.vel.mag() < 1.0;
-
-        if (isDragging) {
-            let sweetSpotDist = owner.radius + ball.radius + 2;
-            let sweetSpot = owner.pos.copy().add(owner.lookDir.copy().mult(sweetSpotDist));
-            let correction = Vector.sub(sweetSpot, ball.pos);
-            ball.vel.mult(0.5); ball.vel.add(correction.mult(0.4)); ball.vel.add(owner.vel.copy().mult(0.8)); 
-        } else {
-            let sweetSpotDist = owner.radius + ball.radius + (owner.aoc / 3);
-            let sweetSpot = owner.pos.copy().add(owner.lookDir.copy().mult(sweetSpotDist));
-            let correction = Vector.sub(sweetSpot, ball.pos);
-            ball.vel.add(correction.mult(0.1)); 
-            if (ball.vel.mag() < owner.maxSpeed * 1.2) ball.vel.add(owner.lookDir.copy().mult(0.4));
-        }
-
-        let presser = opponentsOutfield.reduce((a,b) => Vector.dist(a.pos, ball.pos) < Vector.dist(b.pos, ball.pos) ? a : b);
-        let markers = opponentsOutfield.filter(p => p !== presser);
-        let markAssignments = new Map();
-        
-        let availableAttackers = myTeamOutfield.filter(p => p !== owner);
-        
-        availableAttackers.sort((a, b) => Vector.dist(a.pos, targetGoal) - Vector.dist(b.pos, targetGoal));
-        markers.sort((a, b) => Vector.dist(a.pos, targetGoal) - Vector.dist(b.pos, targetGoal));
-
-        for (let i = 0; i < markers.length; i++) {
-            if (i < availableAttackers.length) markAssignments.set(markers[i], availableAttackers[i]);
-        }
-
-        for (let p of allOutfieldPlayers) {
-            if (p === owner) {
-                let steer = p.dribble(ball.pos, opponentsOutfield, width, height, targetGoal);
-                p.applyForce(steer);
-                
-                if (!p.isJuking) {
-                    p.lookTarget = p.pos.copy().add(steer.copy().normalize().mult(50));
-                } else if (closestOpponent) {
-                    let awayFromOpp = Vector.sub(p.pos, closestOpponent.pos).normalize().mult(40);
-                    let moveIntent = steer.copy().normalize().mult(20);
-                    p.lookTarget = p.pos.copy().add(awayFromOpp).add(moveIntent);
-                }
-            } else if (myTeamOutfield.includes(p)) {
-                let slotIdx = myTeamOutfield.indexOf(p);
-                p.formationSlot = myTeamOutfield.shape[slotIdx];
-                let dummyOwner = owner.lookDir ? owner : { pos: owner.pos, lookDir: new Vector(attackDir, 0) };
-                let steer = p.getOpen(dummyOwner, opponentsOutfield, width, height, targetGoal, attackDir, p.formationSlot);
-                p.applyForce(steer);
-                p.lookTarget = ball.pos;
-            } else {
-                let defendedGoal = teamLeft.includes(p) ? leftGoalPos : rightGoalPos;
-                if (p === presser) {
-                    p.applyForce(p.press(ball, owner, defendedGoal));
-                    p.lookTarget = ball.pos;
-                } else {
-                    let target = markAssignments.get(p);
-                    if (target) {
-                        let targetDangerDist = Vector.dist(target.pos, defendedGoal);
-                        let ballDistToMyGoal = Vector.dist(ball.pos, defendedGoal);
-                        
-                        if (targetDangerDist > ballDistToMyGoal + 100 || targetDangerDist > width * 0.6) {
-                            p.applyForce(p.trackBack(defendedGoal, ball, width, height));
-                            p.lookTarget = ball.pos;
-                        } else {
-                            p.applyForce(p.mark(target, ball, defendedGoal, width, height));
-                            p.lookTarget = target.pos;
-                        }
-                    } else {
-                        p.applyForce(p.trackBack(defendedGoal, ball, width, height));
-                        p.lookTarget = ball.pos;
-                    }
-                }
-            }
-        }
+    if (matchweek >= 11) {
+        handleSeasonEnd();
     } else {
-        leftDiver = getStickyDiver(teamLeftOutfield, leftDiver);
-        rightDiver = getStickyDiver(teamRightOutfield, rightDiver);
-
-        for (let p of allOutfieldPlayers) {
-            p.isJuking = false; 
-            p.isShielding = false;
-            if (p === leftDiver || p === rightDiver) {
-                let steer = p.pursue(ball, width, height);
-                p.applyForce(steer);
-                p.lookTarget = ball.pos;
-            } else {
-                let opps = teamLeftOutfield.includes(p) ? teamRightOutfield : teamLeftOutfield;
-                let targetGoal = teamLeft.includes(p) ? rightGoalPos : leftGoalPos;
-                let attackDir = teamLeft.includes(p) ? 1 : -1;
-                
-                let myTeamOutfield = teamLeft.includes(p) ? teamLeftOutfield : teamRightOutfield;
-                let slotIdx = myTeamOutfield.indexOf(p);
-                p.formationSlot = myTeamOutfield.shape[slotIdx];
-
-                let dummy = { pos: ball.pos, lookDir: new Vector(attackDir, 0) };
-                let steer = p.getOpen(dummy, opps, width, height, targetGoal, attackDir, p.formationSlot);
-                p.applyForce(steer);
-                p.lookTarget = ball.pos;
-            }
-        }
-        
-        if (owner && owner.isGK) {
-            ball.vel = new Vector(teamLeft.includes(owner) ? 1 : -1, (Math.random()-0.5) * 0.5).normalize().mult(20);
-            owner.isJuking = false; owner = null; passLockout = 20;
-        }
+        matchweek++;
+        currentOpponentIndex++;
+        renderTopNav();
+        topNav.classList.remove('hidden');
+        switchScreen('screen-dashboard', 'nav-btn-home');
     }
+});
 
-    for (let p of allPlayers) {
-        if (p.vel.mag() > 2.5 && Math.random() > 0.7) {
-            pm.emit(p.pos.x - p.lookDir.x * 12, p.pos.y - p.lookDir.y * 12, 'rgba(0,0,0,0.25)', 0.5, 3, 1, 15, 'dust');
-        }
-        if (p.stunTimer > 0 && Math.random() > 0.6) {
-            pm.emit(p.pos.x, p.pos.y - 15, '#FFD700', 1.5, 2, 1, 20, 'stars');
-        }
-    }
-
-    // 4. Goal Detection
-    if (ball.pos.x < 10 && Math.abs(ball.pos.y - height / 2) < goalHalfWidth) {
-        scoreRight++;
-        if (lastTouch && teamRight.includes(lastTouch)) {
-            lastTouch.matchStats.rating = Math.min(10.0, lastTouch.matchStats.rating + 1.5); 
-            lastTouch.triggerUIEvent('goal-event');
-        }
-        pm.emit(ball.pos.x, ball.pos.y, league[currentOpponentIndex].color, 10, 5, 80, 60, 'firework');
-        screenShake = 15;
-        resetField(teamLeft); 
-        return; 
-    } else if (ball.pos.x > width - 10 && Math.abs(ball.pos.y - height / 2) < goalHalfWidth) {
-        scoreLeft++;
-        if (lastTouch && teamLeft.includes(lastTouch)) {
-            lastTouch.matchStats.rating = Math.min(10.0, lastTouch.matchStats.rating + 1.5);
-            lastTouch.triggerUIEvent('goal-event');
-        }
-        pm.emit(ball.pos.x, ball.pos.y, league[userTeamIndex].color, 10, 5, 80, 60, 'firework');
-        screenShake = 15;
-        resetField(teamRight); 
-        return;
-    }
-
-    applySoftPlayerCollisions();
-    for (let p of allPlayers) {
-        handleBallPhysicalOverlap(p);
-        p.update(width, height);
-    }
-    ball.update(width, height);
-    updateUI();
-}
-
-function drawAoCRings() {
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.15)';
-    for (let p of allOutfieldPlayers) {
-        if (!p.effStats) continue; 
-        ctx.beginPath();
-        ctx.arc(p.pos.x, p.pos.y, p.effStats.aoc, 0, Math.PI * 2);
-        ctx.stroke();
-    }
-}
-
-function gameLoop() {
-    if (!isMatchActive) return; 
-
-    updateGameLogic();
-    if (!isMatchActive) return; 
-
-    ctx.save();
-    if (screenShake > 0) {
-        let dx = (Math.random() - 0.5) * screenShake;
-        let dy = (Math.random() - 0.5) * screenShake;
-        ctx.translate(dx, dy);
-        screenShake *= 0.9;
-        if (screenShake < 0.5) screenShake = 0;
-    }
-
-    ctx.clearRect(0, 0, width, height);
-    drawField();
-    drawAoCRings();
+function handleSeasonEnd() {
+    let myLeague = worldLeagues[userLeagueIndex];
+    let sortedLeague = [...myLeague.teams].sort((a,b) => {
+        if(b.pts !== a.pts) return b.pts - a.pts;
+        return (b.gf - b.ga) - (a.gf - a.ga);
+    });
     
-    ball.draw(ctx);
-    for (let p of allPlayers) p.draw(ctx);
+    let finalRank = sortedLeague.indexOf(userTeamRef) + 1;
+    let prize = awardSeasonPrize(myLeague.tier, finalRank);
 
-    pm.updateAndDraw(ctx);
+    let isPromoted = false;
+    let isRelegated = false;
 
-    let timeRemaining = Math.max(0, Math.ceil((MAX_MATCH_FRAMES - matchFrames) / 60));
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
-    ctx.font = '20px Arial';
-    ctx.fillText(timeRemaining + "s", width / 2 - 15, 80);
-
-    ctx.restore();
-
-    if (isMatchActive) {
-        gameLoopId = requestAnimationFrame(gameLoop);
+    if (userLeagueIndex === 0 && finalRank > 8) isRelegated = true;
+    if (userLeagueIndex === 1) {
+        if (finalRank <= 4) isPromoted = true;
+        if (finalRank > 9) isRelegated = true;
     }
+    if (userLeagueIndex === 2 && finalRank <= 5) isPromoted = true;
+
+    let positionStr = finalRank + (finalRank===1?'st':finalRank===2?'nd':finalRank===3?'rd':'th');
+    generateSeasonNews(userTeamRef, positionStr, myLeague.name, isPromoted, isRelegated);
+
+    let modal = document.createElement('div');
+    modal.style.cssText = 'position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.95); z-index:9999; display:flex; align-items:center; justify-content:center; flex-direction:column;';
+    modal.innerHTML = `
+        <h1 style="font-size:64px; color:var(--accent); margin-bottom:10px;">SEASON ${season} COMPLETED</h1>
+        <h2 style="font-size:32px; color:#fff; margin-bottom:40px;">${myLeague.name} · Finished ${positionStr}</h2>
+        <div style="background:var(--bg-panel); border:1px solid var(--border); padding:30px; border-radius:12px; text-align:center;">
+            <div style="font-size:18px; color:#aaa; margin-bottom:10px;">Board Prize Money & TV Rights</div>
+            <div style="font-size:48px; font-weight:bold; color:var(--accent); margin-bottom:30px;">+ €${prize.toFixed(1)}M</div>
+            <button id="btn-advance-season" class="btn">Advance to Season ${season+1}</button>
+        </div>
+    `;
+    document.body.appendChild(modal);
+
+    document.getElementById('btn-advance-season').addEventListener('click', () => {
+        modal.remove();
+        
+        processSeasonEnd();
+
+        userLeagueIndex = worldLeagues.findIndex(l => l.teams.includes(userTeamRef));
+        
+        let uIdx = worldLeagues[userLeagueIndex].teams.indexOf(userTeamRef);
+        worldLeagues[userLeagueIndex].teams.splice(uIdx, 1);
+        worldLeagues[userLeagueIndex].teams.unshift(userTeamRef);
+
+        season++;
+        matchweek = 1;
+        currentOpponentIndex = 1;
+        userTeamRef.form = [];
+
+        renderTopNav();
+        topNav.classList.remove('hidden');
+        switchScreen('screen-dashboard', 'nav-btn-home');
+    });
 }

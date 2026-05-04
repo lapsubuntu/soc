@@ -4,89 +4,83 @@ export class Ball {
     constructor(x, y) {
         this.pos = new Vector(x, y);
         this.vel = new Vector(0, 0);
-        this.acc = new Vector(0, 0);
         this.radius = 6;
-        
-        // Changed to 0.97. Glides smoothly but eventually grips and stops.
-        this.friction = 0.97; 
-        
-        this.isShot = false;
         this.spin = 0; 
-        
+        this.isShot = false;
         this.history = [];
+        this.iFrames = 0; // Simulates ball being in the air (Z-axis)
     }
 
     update(canvasWidth, canvasHeight) {
-        if (this.vel.mag() > 1.5) {
-            this.history.push(this.pos.copy());
-            if (this.history.length > 12) this.history.shift();
-        } else if (this.history.length > 0) {
-            this.history.shift(); 
-        }
+        // Airborne decrement
+        if (this.iFrames > 0) this.iFrames--;
 
+        // Magnus effect (Curve)
         if (Math.abs(this.spin) > 0.01) {
             let speed = this.vel.mag();
-            if (speed > 2) { 
-                let perp = new Vector(-this.vel.y, this.vel.x).normalize();
-                this.vel.add(perp.mult(this.spin));
-                this.spin *= 0.98; 
-            } else {
-                this.spin = 0;
-            }
+            let curveDir = new Vector(-this.vel.y, this.vel.x).normalize();
+            let curveForce = curveDir.mult(this.spin * speed * 0.035);
+            this.vel.add(curveForce);
+            this.spin *= 0.98; 
         }
 
-        this.vel.add(this.acc);
         this.pos.add(this.vel);
-        this.vel.mult(this.friction); 
-        this.acc.mult(0);
+        this.vel.mult(0.985); // Grass friction
 
-        let goalHalfWidth = 70;
-        let inLeftGoal = this.pos.y > canvasHeight / 2 - goalHalfWidth && this.pos.y < canvasHeight / 2 + goalHalfWidth && this.pos.x < this.radius + 5;
-        let inRightGoal = this.pos.y > canvasHeight / 2 - goalHalfWidth && this.pos.y < canvasHeight / 2 + goalHalfWidth && this.pos.x > canvasWidth - this.radius - 5;
+        if (this.vel.mag() > 2) {
+            this.history.push(this.pos.copy());
+            if (this.history.length > 8) this.history.shift();
+        } else {
+            if (this.history.length > 0) this.history.shift();
+        }
 
-        if (this.pos.x < this.radius && !inLeftGoal) { 
-            this.pos.x = this.radius; this.vel.x *= -0.8; this.spin *= -0.5; 
-        }
-        if (this.pos.x > canvasWidth - this.radius && !inRightGoal) { 
-            this.pos.x = canvasWidth - this.radius; this.vel.x *= -0.8; this.spin *= -0.5;
-        }
-        if (this.pos.y < this.radius) { 
-            this.pos.y = this.radius; this.vel.y *= -0.8; this.spin *= -0.5;
-        }
-        if (this.pos.y > canvasHeight - this.radius) { 
-            this.pos.y = canvasHeight - this.radius; this.vel.y *= -0.8; this.spin *= -0.5;
-        }
-        
-        if (this.vel.mag() < 1.0) this.isShot = false;
+        // Wall bounces
+        if (this.pos.x < this.radius) { this.pos.x = this.radius; this.vel.x *= -0.6; }
+        if (this.pos.x > canvasWidth - this.radius) { this.pos.x = canvasWidth - this.radius; this.vel.x *= -0.6; }
+        if (this.pos.y < this.radius) { this.pos.y = this.radius; this.vel.y *= -0.6; }
+        if (this.pos.y > canvasHeight - this.radius) { this.pos.y = canvasHeight - this.radius; this.vel.y *= -0.6; }
     }
 
     draw(ctx) {
+        // Draw Trail
         if (this.history.length > 1) {
-            for (let i = 0; i < this.history.length - 1; i++) {
-                ctx.beginPath();
-                ctx.moveTo(this.history[i].x, this.history[i].y);
-                ctx.lineTo(this.history[i+1].x, this.history[i+1].y);
-                let alpha = (i / this.history.length) * (this.isShot ? 0.8 : 0.4);
-                ctx.strokeStyle = this.isShot ? `rgba(255, 215, 0, ${alpha})` : `rgba(255, 255, 255, ${alpha})`;
-                ctx.lineWidth = (i / this.history.length) * this.radius * 1.8;
-                ctx.lineCap = 'round';
-                ctx.stroke();
-                ctx.closePath();
+            ctx.beginPath();
+            ctx.moveTo(this.history[0].x, this.history[0].y);
+            for (let i = 1; i < this.history.length; i++) {
+                ctx.lineTo(this.history[i].x, this.history[i].y);
             }
+            // Trail is bright yellow if airborne/shot, otherwise faint white
+            ctx.strokeStyle = (this.isShot || this.iFrames > 0) ? 'rgba(255, 215, 0, 0.6)' : 'rgba(255, 255, 255, 0.3)';
+            ctx.lineWidth = 3;
+            ctx.stroke();
         }
 
-        if (this.isShot) {
-            ctx.beginPath();
-            ctx.arc(this.pos.x, this.pos.y, this.radius + 3, 0, Math.PI * 2);
-            ctx.fillStyle = 'rgba(255, 215, 0, 0.4)';
-            ctx.fill();
-            ctx.closePath();
+        ctx.save();
+        
+        // VISUAL CUE: Bright Yellow Glow for Aerial/IFrames or Power Shots
+        if (this.iFrames > 0 || this.isShot) {
+            ctx.shadowColor = '#FFDC00';
+            ctx.shadowBlur = 20;
+            ctx.fillStyle = '#FFFFFF';
+            ctx.strokeStyle = '#FFDC00';
+            ctx.lineWidth = 2;
+        } else {
+            ctx.shadowBlur = 0;
+            ctx.fillStyle = '#EAEAEA';
+            ctx.strokeStyle = '#000000';
+            ctx.lineWidth = 1;
         }
 
         ctx.beginPath();
         ctx.arc(this.pos.x, this.pos.y, this.radius, 0, Math.PI * 2);
-        ctx.fillStyle = '#FFFFFF';
         ctx.fill();
-        ctx.closePath();
+        ctx.stroke();
+
+        // Core highlight
+        ctx.beginPath();
+        ctx.arc(this.pos.x - 2, this.pos.y - 2, this.radius * 0.3, 0, Math.PI * 2);
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+        ctx.fill();
+        ctx.restore();
     }
 }
